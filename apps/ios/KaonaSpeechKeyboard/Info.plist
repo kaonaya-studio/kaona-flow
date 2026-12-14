@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+		<string>fr</string>
+		<string>es</string>
+		<string>de</string>
+		<string>it</string>
+		<string>pt</string>
+		<string>nl</string>
+		<string>pl</string>
+		<string>tr</string>
+		<string>ru</string>
+		<string>sv</string>
+		<string>ja</string>
+		<string>ko</string>
+		<string>zh</string>
+		<string>ar</string>
+	</array>
+	<key>CFBundleDisplayName</key>
+	<string>Kaona Flow</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>$(PRODUCT_NAME)</string>
+	<key>CFBundlePackageType</key>
+	<string>XPC!</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleVersion</key>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Kaona Flow Keyboard uses Face ID to unlock your Express Vault items for 1-tap insertion.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Kaona Flow Keyboard uses the microphone for instant 1-tap in-keyboard voice dictation without switching apps.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Kaona Flow Keyboard uses on-device speech recognition for instant 1-tap in-keyboard dictation.</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<!-- Transition : les PC encore en appairage v1 (HTTP, port 18766) restent joignables. Le PC appairé en v3 est joint en HTTPS épinglé sur l'empreinte de son certificat (KaonaNetworkGate.gatewaySession), indépendamment de ces exceptions. À retirer quand l'appairage v1 aura disparu. -->
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+	<key>NSExtension</key>
+	<dict>
+		<key>NSExtensionAttributes</key>
+		<dict>
+			<key>IsASCIICapable</key>
+			<true/>
+			<key>PrefersRightToLeft</key>
+			<false/>
+			<key>PrimaryLanguage</key>
+			<string>mul</string>
+			<key>RequestsOpenAccess</key>
+			<true/>
+		</dict>
+		<key>NSExtensionPointIdentifier</key>
+		<string>com.apple.keyboard-service</string>
+		<key>NSExtensionPrincipalClass</key>
+		<string>$(PRODUCT_MODULE_NAME).KeyboardViewController</string>
+	</dict>
+</dict>
+</plist>

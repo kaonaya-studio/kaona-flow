@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Kaona Flow</string>
+    <string name="ime_service_label">Kaona Flow — Voice AI Keyboard</string>
+    <string name="ime_subtype_label">Multilingual Voice (Kaona Flow)</string>
+    <string name="accessibility_service_label">Kaona Flow — Direct Cursor Dictation</string>
+    <string name="accessibility_service_description">Allows the Kaona Flow floating dictation bubble to insert transcribed voice text into the active input field of other apps without switching keyboards, read non-password field context for dictation accuracy, and optionally detect word corrections made right after dictating (45s window) to suggest dictionary entries. Password fields are always excluded.</string>
+    <string name="clipboard_share_label">Kaona Clipboard</string>
+</resources>

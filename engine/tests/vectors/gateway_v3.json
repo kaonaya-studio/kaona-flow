@@ -1,0 +1,73 @@
+{
+  "comment": "Vecteurs communs de l'appairage v3, lus par engine/tests/test_mobile_signing.py et a reprendre tels quels dans les tests Swift et Kotlin. Requete : KAONA-HMAC-V2. Reponse : KAONA-HMAC-V2-RESP si device_id est donne, KAONA-HMAC-V1-RESP s'il est nul. Empreinte : SHA-256 du certificat DER, hexadecimal minuscule.",
+  "requests": [
+    {
+      "secret": "kaona-device-secret-0123456789abcdefghijkl",
+      "device_id": "0123456789abcdef0123456789abcdef",
+      "method": "GET",
+      "path": "/api/mobile/ping",
+      "timestamp": "1700000000",
+      "nonce": "00112233445566778899aabbccddeeff",
+      "body_hex": "",
+      "signature": "a806bf6eb1517c6f46a90405568532bedc58127997f905b7022c7dcb676ddc0d"
+    },
+    {
+      "secret": "kaona-device-secret-0123456789abcdefghijkl",
+      "device_id": "0123456789abcdef0123456789abcdef",
+      "method": "POST",
+      "path": "/api/mobile/dictionary",
+      "timestamp": "1700000000",
+      "nonce": "00112233445566778899aabbccddeeff",
+      "body_hex": "7b22776f7264223a226b616f6e61222c227265706c6163656d656e74223a224b616f6e61227d",
+      "signature": "1e011b41e821519726fbf6c9315be1d9e7b7a18efa4fe7c9921a7d7b473e088b"
+    },
+    {
+      "secret": "kaona-device-secret-0123456789abcdefghijkl",
+      "device_id": "0123456789abcdef0123456789abcdef",
+      "method": "POST",
+      "path": "/api/mobile/transcribe?x=1",
+      "timestamp": "1700000000",
+      "nonce": "00112233445566778899aabbccddeeff",
+      "body_hex": "c3a9e282ac206f6b",
+      "signature": "b5bb9c481032f7ada1c0dc22d5d8d3f3da97a88582010ba42512ddaf698f8353"
+    }
+  ],
+  "responses": [
+    {
+      "secret": "kaona-device-secret-0123456789abcdefghijkl",
+      "device_id": "0123456789abcdef0123456789abcdef",
+      "nonce": "00112233445566778899aabbccddeeff",
+      "status": 200,
+      "body_hex": "7b226f6b223a747275652c22686f73746e616d65223a227063227d",
+      "signature": "145bc7bf847478572ecf1c988d480a44a545b06ba138429505c32880037904f3"
+    },
+    {
+      "secret": "kaona-device-secret-0123456789abcdefghijkl",
+      "device_id": "0123456789abcdef0123456789abcdef",
+      "nonce": "00112233445566778899aabbccddeeff",
+      "status": 200,
+      "body_hex": "",
+      "signature": "768628f2b45072324ec198d559a252417234adb35c2cb4314cbff007163473cd"
+    },
+    {
+      "secret": "kaona-device-secret-0123456789abcdefghijkl",
+      "device_id": "0123456789abcdef0123456789abcdef",
+      "nonce": "00112233445566778899aabbccddeeff",
+      "status": 400,
+      "body_hex": "7b2264657461696c223a2278227d",
+      "signature": "8ec02cda0d93c5f948f48127884cd395a123ba19e1cb6aec8455016b33f68b4f"
+    },
+    {
+      "secret": "kaona-device-secret-0123456789abcdefghijkl",
+      "device_id": null,
+      "nonce": "00112233445566778899aabbccddeeff",
+      "status": 200,
+      "body_hex": "7b226f6b223a747275657d",
+      "signature": "54bffc6d9741b5ab950dc9febe293b5f3a780c66d605fc2e772950f038187316"
+    }
+  ],
+  "fingerprint": {
+    "cert_der_hex": "3003020101",
+    "sha256_hex": "1b65f68a522c858715f5dd951cd0402dc16691778814bf0759822b7a257421d0"
+  }
+}

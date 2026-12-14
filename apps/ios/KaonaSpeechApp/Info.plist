@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+		<string>fr</string>
+		<string>es</string>
+		<string>de</string>
+		<string>it</string>
+		<string>pt</string>
+		<string>nl</string>
+		<string>pl</string>
+		<string>tr</string>
+		<string>ru</string>
+		<string>sv</string>
+		<string>ja</string>
+		<string>ko</string>
+		<string>zh</string>
+		<string>ar</string>
+	</array>
+	<key>CFBundleDisplayName</key>
+	<string>Kaona Flow</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>$(PRODUCT_NAME)</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleVersion</key>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>comgooglecalendar</string>
+		<string>shortcuts</string>
+		<string>claude</string>
+		<string>sms</string>
+		<string>discord</string>
+		<string>whatsapp</string>
+		<string>tg</string>
+		<string>fb-messenger</string>
+		<string>message</string>
+		<string>googlegmail</string>
+		<string>ms-outlook</string>
+		<string>slack</string>
+		<string>notion</string>
+		<string>mobilenotes</string>
+		<string>chatgpt</string>
+		<string>instagram</string>
+		<string>googlechrome</string>
+		<string>firefox</string>
+		<string>brave</string>
+		<string>sgnl</string>
+		<string>twitter</string>
+		<string>reddit</string>
+		<string>youtube</string>
+		<string>twitch</string>
+		<string>linkedin</string>
+		<string>snssdk1233</string>
+		<string>snapchat</string>
+		<string>pokemongo</string>
+	</array>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLName</key>
+			<string>fr.lucasmoreau.kaonaspeech</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>kaonaspeech</string>
+			</array>
+		</dict>
+	</array>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<!-- Transition : les PC encore en appairage v1 (HTTP, port 18766) restent joignables. Le PC appairé en v3 est joint en HTTPS épinglé sur l'empreinte de son certificat (KaonaNetworkGate.gatewaySession), indépendamment de ces exceptions. À retirer quand l'appairage v1 aura disparu. -->
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Kaona Flow (“Hey Kaona / Dis Kaona”) can add appointments directly to your calendar when you ask by voice.</string>
+	<key>NSCalendarsUsageDescription</key>
+	<string>Kaona Flow can add appointments directly to your calendar from voice notes, dictations, meetings, and Camera Lens.</string>
+	<key>NSCalendarsWriteOnlyAccessUsageDescription</key>
+	<string>Kaona Flow (“Hey Kaona / Dis Kaona”) can add appointments directly to your calendar when you ask by voice.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Kaona Flow uses the camera to scan and translate signs, menus, and documents live on your iPhone (Camera Lens).</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Kaona Flow uses Face ID to protect and unlock your Express Vault items (IBAN, SIRET, addresses, codes) for 1-tap keyboard insertion.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Kaona Flow can optionally connect to your local Kaona Flow desktop engine on Wi-Fi or Tailscale for ultra-fast transcription and PC agent actions.</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Kaona Flow uses the microphone for dictation, face-to-face live translation, conference meetings, and “Hey Kaona” voice actions.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Kaona Flow accesses photos and screenshots you select to recognize and translate text instantly.</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>Kaona Flow (“Hey Kaona / Dis Kaona”) can create tasks and reminders when you ask by voice.</string>
+	<key>NSRemindersUsageDescription</key>
+	<string>Kaona Flow can create tasks and reminders directly in iOS Reminders from your dictations, voice notes, and meetings.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Kaona Flow uses Apple on-device speech recognition for 100% private offline transcription.</string>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
+	<key>NSSupportsLiveActivitiesFrequentUpdates</key>
+	<true/>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+	</array>
+	<key>UILaunchScreen</key>
+	<dict/>
+	<key>UIRequiresFullScreen</key>
+	<true/>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+	</array>
+</dict>
+</plist>

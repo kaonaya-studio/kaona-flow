@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Comment archive-appstore.command exporte l'archive pour l'App Store.
+  __DESTINATION__ devient "export" (un .ipa dans build/export) ou "upload"
+  (envoi direct à App Store Connect, pour TestFlight).
+  Repris de kaona-lens/ios/ExportOptions.plist.
+-->
+<plist version="1.0">
+<dict>
+	<key>method</key>
+	<string>app-store-connect</string>
+	<key>destination</key>
+	<string>__DESTINATION__</string>
+	<key>teamID</key>
+	<string>P5XGV7D886</string>
+	<key>signingStyle</key>
+	<string>automatic</string>
+	<key>uploadSymbols</key>
+	<true/>
+	<key>manageAppVersionAndBuildNumber</key>
+	<false/>
+</dict>
+</plist>

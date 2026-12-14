@@ -1,0 +1,6 @@
+# macOS/Linux scripts keep LF even when checked out on Windows (bash refuses CRLF).
+*.sh text eol=lf
+*.command text eol=lf
+*.plist text eol=lf
+# Root update helper and polkit action shipped in the .deb (shebang read by Linux).
+installer/linux/* text eol=lf

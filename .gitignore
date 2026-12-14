@@ -1,0 +1,68 @@
+# Environment & Secrets
+.env*
+!.env.example
+data/secrets.json
+data/secrets.dpapi
+
+# Local Database & Recorded Audio
+data/*.sqlite
+data/*.sqlite-shm
+data/*.sqlite-wal
+data/audio/*.wav
+data/audio/*.ogg
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+engine/.venv/
+
+# Node / Electron
+node_modules/
+dist/
+dist-electron/
+release/
+*.log
+
+# Personal data and models: never in the repository (dictations, audio, voice clones,
+# captures, Kokoro models, logs). They live next to the engine on each computer.
+/data/
+/engine/data/
+/exports/
+*.sqlite
+*.db
+
+# Builds & Release Artifacts
+apps/macos/build/
+apps/desktop/dist/
+dist-release/
+win-unpacked/
+apps/ios/DerivedData/
+apps/ios/build/
+apps/android/.gradle/
+apps/android/local.properties
+*.apk
+*.aab
+*.ipa
+*.jks
+*.keystore
+.DS_Store
+
+
+# Agent rules, local notes & local configurations
+.agent/
+.claude/
+a-lire/
+CLAUDE.local.md
+
+# Pont UIPI natif : produits de compilation
+native/uipi-bridge/target/
+
+# Archive App Store iPhone (fichiers de demande et de résultat, sur le Mac)
+apps/ios/scripts/.archive-request
+apps/ios/scripts/.archive-result
+
+# Local-only data and code, never committed (apps/ios/generate_xcodeproj.py picks them up when present)
+apps/ios/Private/

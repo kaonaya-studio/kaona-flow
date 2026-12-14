@@ -1,0 +1,900 @@
+@import "tailwindcss";
+
+@font-face {
+  font-family: "Kaona Inter";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("./assets/fonts/inter-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "Kaona Inter";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("./assets/fonts/inter-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+:root {
+  --k-bg: #0b0c10;
+  --k-bg-2: #12141b;
+  --k-panel: rgba(255, 255, 255, 0.04);
+  --k-panel-2: rgba(255, 255, 255, 0.07);
+  --k-line: rgba(255, 255, 255, 0.08);
+  --k-fg: #f3f4f8;
+  --k-muted: rgba(243, 244, 248, 0.72);
+  --k-dim: rgba(243, 244, 248, 0.56);
+  /* Default theme (« Sombre Kaona »): the dark base tinted white / silver, the colour of the Kaona Flow
+     logo. The other themes keep their lavender and sky accents (pinned below). */
+  --k-accent: #e3e6ec;
+  --k-accent-2: #b3bac6;
+  --k-accent-rgb: 227, 230, 236;
+  --k-accent-2-rgb: 179, 186, 198;
+  --k-radius: 14px;
+  --k-font: "Kaona Inter", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --k-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  /* Scrollbar thumb, shown only while scrolling (main.tsx sets data-scrolling) */
+  --k-scroll-thumb: rgba(255, 255, 255, 0.16);
+  --k-scroll-thumb-hover: rgba(255, 255, 255, 0.3);
+  color-scheme: dark;
+}
+
+html[data-theme="oled"] {
+  --k-accent: #c4a8ff;
+  --k-accent-2: #8fd3ff;
+  --k-accent-rgb: 196, 168, 255;
+  --k-accent-2-rgb: 143, 211, 255;
+  --k-bg: #000000;
+  --k-bg-2: #060608;
+  --k-panel: rgba(255, 255, 255, 0.035);
+  --k-panel-2: rgba(255, 255, 255, 0.065);
+  --k-line: rgba(255, 255, 255, 0.075);
+}
+
+html[data-theme="warm"] {
+  --k-accent: #c4a8ff;
+  --k-accent-2: #8fd3ff;
+  --k-accent-rgb: 196, 168, 255;
+  --k-accent-2-rgb: 143, 211, 255;
+  --k-bg: #13100d;
+  --k-bg-2: #1c1713;
+  --k-panel: rgba(255, 244, 230, 0.045);
+  --k-panel-2: rgba(255, 244, 230, 0.08);
+  --k-line: rgba(255, 238, 218, 0.09);
+  --k-fg: #f9f3ec;
+  --k-muted: rgba(249, 243, 236, 0.65);
+  --k-dim: rgba(249, 243, 236, 0.42);
+  --k-scroll-thumb: rgba(255, 232, 205, 0.18);
+  --k-scroll-thumb-hover: rgba(255, 232, 205, 0.32);
+}
+
+html[data-theme="violet"] {
+  --k-accent: #c4a8ff;
+  --k-accent-2: #8fd3ff;
+  --k-accent-rgb: 196, 168, 255;
+  --k-accent-2-rgb: 143, 211, 255;
+  --k-bg: #110d1b;
+  --k-bg-2: #191327;
+  --k-panel: rgba(208, 188, 255, 0.06);
+  --k-panel-2: rgba(208, 188, 255, 0.11);
+  --k-line: rgba(208, 188, 255, 0.14);
+  --k-fg: #f6f2ff;
+  --k-muted: rgba(246, 242, 255, 0.74);
+  --k-dim: rgba(246, 242, 255, 0.56);
+  --k-scroll-thumb: rgba(208, 188, 255, 0.24);
+  --k-scroll-thumb-hover: rgba(208, 188, 255, 0.4);
+}
+
+html[data-theme="glass"] {
+  --k-accent: #c4a8ff;
+  --k-accent-2: #8fd3ff;
+  --k-accent-rgb: 196, 168, 255;
+  --k-accent-2-rgb: 143, 211, 255;
+  --k-bg: #080a10;
+  --k-bg-2: rgba(18, 22, 34, 0.62);
+  --k-panel: rgba(255, 255, 255, 0.065);
+  --k-panel-2: rgba(255, 255, 255, 0.11);
+  --k-line: rgba(255, 255, 255, 0.13);
+}
+
+html[data-theme="light"] {
+  --k-accent: #c4a8ff;
+  --k-accent-2: #8fd3ff;
+  --k-accent-rgb: 196, 168, 255;
+  --k-accent-2-rgb: 143, 211, 255;
+  --k-bg: #f3f4f8;
+  --k-bg-2: #ffffff;
+  --k-panel: rgba(15, 18, 28, 0.04);
+  --k-panel-2: rgba(15, 18, 28, 0.07);
+  --k-line: rgba(15, 18, 28, 0.09);
+  --k-fg: #14151a;
+  --k-muted: rgba(20, 21, 26, 0.72);
+  --k-dim: rgba(20, 21, 26, 0.52);
+  --k-scroll-thumb: rgba(20, 21, 26, 0.22);
+  --k-scroll-thumb-hover: rgba(20, 21, 26, 0.38);
+  color-scheme: light;
+}
+
+@layer base {
+  body {
+    font-family: var(--k-font);
+    user-select: none;
+    -webkit-font-smoothing: antialiased;
+    color: var(--k-fg);
+  }
+}
+
+select option,
+select optgroup {
+  background-color: #12141b;
+  color: #f3f4f8;
+}
+
+/* Smart scrollbars (Kaona Capture & Kaona Player look): invisible at rest, shown in the theme's
+   colour while the area scrolls (data-scrolling, set by main.tsx) or when the pointer is on the thumb. */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background-color: transparent;
+  border-radius: 10px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+[data-scrolling]::-webkit-scrollbar-thumb {
+  background-color: var(--k-scroll-thumb);
+}
+::-webkit-scrollbar-thumb:hover,
+::-webkit-scrollbar-thumb:active {
+  background-color: var(--k-scroll-thumb-hover);
+}
+
+/* Drag region for frameless Electron titlebar */
+.app-drag-region {
+  -webkit-app-region: drag;
+}
+
+.app-no-drag {
+  -webkit-app-region: no-drag;
+}
+
+/* ─── Living Cover (Affiche vivante, ported from Kaona Capture & Kaona Player) ─── */
+.living-cover {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity 0.6s ease;
+  --lc-0: 155, 140, 255;
+  --lc-1: 255, 122, 182;
+  --lc-2: 100, 210, 255;
+  --lc-opacity: 0.45;
+}
+html:not([data-theme]) .living-cover {
+  --lc-0: 214, 220, 232;
+  --lc-1: 176, 184, 200;
+  --lc-2: 236, 239, 245;
+}
+.living-cover.is-on {
+  opacity: 1;
+}
+.living-cover__blob {
+  position: absolute;
+  border-radius: 42% 58% 65% 35% / 45% 40% 60% 55%;
+  mix-blend-mode: screen;
+}
+.living-cover__blob--0 {
+  width: 90vw;
+  height: 90vw;
+  left: -30vw;
+  top: -42vh;
+  background: radial-gradient(
+    closest-side at 42% 46%,
+    rgba(var(--lc-0), calc(0.36 * var(--lc-opacity))) 0%,
+    rgba(var(--lc-0), calc(0.18 * var(--lc-opacity))) 52%,
+    rgba(var(--lc-0), 0) 100%
+  );
+}
+.living-cover__blob--1 {
+  width: 82vw;
+  height: 82vw;
+  right: -26vw;
+  top: -10vh;
+  background: radial-gradient(
+    closest-side at 58% 44%,
+    rgba(var(--lc-1), calc(0.32 * var(--lc-opacity))) 0%,
+    rgba(var(--lc-1), calc(0.15 * var(--lc-opacity))) 52%,
+    rgba(var(--lc-1), 0) 100%
+  );
+}
+.living-cover__blob--2 {
+  width: 88vw;
+  height: 88vw;
+  left: 0;
+  bottom: -50vh;
+  background: radial-gradient(
+    closest-side at 46% 56%,
+    rgba(var(--lc-2), calc(0.34 * var(--lc-opacity))) 0%,
+    rgba(var(--lc-2), calc(0.16 * var(--lc-opacity))) 52%,
+    rgba(var(--lc-2), 0) 100%
+  );
+}
+
+/* ─── Kaona Shell Layout (identical to Kaona Capture & Kaona Player) ─── */
+.kaona-shell {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--side-w, 280px) minmax(0, 1fr);
+  height: 100vh;
+  width: 100vw;
+  background:
+    radial-gradient(1200px 700px at 20% -10%, rgba(var(--k-accent-rgb), 0.13), transparent 60%),
+    radial-gradient(900px 600px at 100% 100%, rgba(var(--k-accent-2-rgb), 0.09), transparent 55%),
+    var(--k-bg);
+  color: var(--k-fg);
+  overflow: hidden;
+}
+
+.kaona__side {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  padding: 24px 12px 12px;
+  border-right: 1px solid var(--k-line);
+  background: rgba(255, 255, 255, 0.02);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+}
+
+.kaona__main {
+  position: relative;
+  z-index: 2;
+  overflow-y: auto;
+  padding: 38px 28px 36px;
+}
+
+/* Sidebar Resize Handle */
+.side-resize {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--side-w, 280px) - 3px);
+  width: 6px;
+  cursor: col-resize;
+  z-index: 15;
+}
+.side-resize::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 2px;
+  width: 2px;
+  background: transparent;
+  transition: background 0.15s ease;
+}
+.side-resize:hover::after {
+  background: rgba(var(--k-accent-rgb), 0.5);
+}
+
+/* Top-Right Kaona Window Quick Bar (.k-winbar from Kaona Capture & Kaona Player) */
+.k-winbar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 30px;
+  z-index: 60;
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-start;
+  -webkit-app-region: drag;
+}
+
+.k-winbtns {
+  display: flex;
+  align-items: center;
+  -webkit-app-region: no-drag;
+  pointer-events: auto;
+  background: rgba(11, 12, 18, 0.62);
+  backdrop-filter: blur(16px);
+  border-bottom-left-radius: 12px;
+  border-left: 1px solid var(--k-line);
+  border-bottom: 1px solid var(--k-line);
+  overflow: hidden;
+}
+
+.k-winbar__ctl {
+  background: none;
+  border: 0;
+  border-radius: 0;
+  backdrop-filter: none;
+}
+
+.k-winbtn {
+  width: 46px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--k-muted);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background 0.1s ease, color 0.1s ease;
+  -webkit-app-region: no-drag;
+}
+.k-winbtn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--k-fg);
+}
+.k-winbtn:active {
+  background: rgba(255, 255, 255, 0.14);
+}
+.k-winbtn.is-on {
+  color: var(--k-accent);
+}
+.k-winbtn.k-winbtn--close:hover,
+.k-winbtn.k-winbtn--close:active {
+  background: #c42b1c;
+  color: #fff;
+}
+.k-winbtn svg {
+  display: block;
+  width: 10px;
+  height: 10px;
+}
+
+/* "Update available": a small arrow and a dot in the accent, left of Minimize (Dashboard.tsx). */
+.k-winbtn--update {
+  position: relative;
+  color: var(--k-accent);
+}
+.k-winbtn--update svg {
+  width: 11px;
+  height: 11px;
+}
+.k-winbtn__dot {
+  position: absolute;
+  top: 7px;
+  right: 13px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--k-accent);
+  box-shadow: 0 0 0 2px var(--k-bg);
+}
+.k-winbar--mac .k-winbtn__dot {
+  top: 3px;
+  right: 4px;
+}
+
+/* macOS: minimal window buttons, top right (no traffic lights on the left: the windows are
+   frameless and main.cjs hides the native buttons). Small rounded targets, no full-height blocks. */
+.k-winbar--mac .k-winbtns {
+  background: transparent;
+  backdrop-filter: none;
+  border: 0;
+  border-radius: 0;
+  gap: 2px;
+}
+.k-winbar--mac > .k-winbtns {
+  padding: 5px 8px 0 0;
+}
+.k-winbar--mac .k-winbtn {
+  width: 26px;
+  height: 22px;
+  border-radius: 7px;
+  color: var(--k-dim);
+}
+.k-winbar--mac .k-winbtn:hover {
+  background: var(--k-panel-2);
+  color: var(--k-fg);
+}
+.k-winbar--mac .k-winbtn.k-winbtn--close:hover,
+.k-winbar--mac .k-winbtn.k-winbtn--close:active {
+  background: rgba(239, 83, 80, 0.22);
+  color: #ff8a80;
+}
+.k-winbar--mac .k-winbtn svg {
+  width: 9px;
+  height: 9px;
+}
+
+/* Brand Header in Sidebar (unified Kaona Player / Capture wordmark) */
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 10px 14px;
+  font-weight: 800;
+  font-size: 19px;
+  letter-spacing: -0.025em;
+  color: var(--k-fg);
+}
+.brand__light {
+  font-weight: 300;
+  opacity: 0.9;
+}
+.brand__dot {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  display: block;
+  border-radius: 8px;
+}
+.brand__name {
+  white-space: nowrap;
+}
+
+/* Quick Dictation CTA Button in Sidebar */
+.side__open-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  margin: 2px 6px 12px;
+  padding: 9.5px 12px;
+  border-radius: 11px;
+  background: linear-gradient(135deg, rgba(var(--k-accent-rgb), 0.2), rgba(var(--k-accent-2-rgb), 0.14));
+  border: 1px solid rgba(var(--k-accent-rgb), 0.34);
+  color: var(--k-fg);
+  font-weight: 600;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.12s ease, border-color 0.15s ease;
+}
+.side__open-btn:hover {
+  background: linear-gradient(135deg, rgba(var(--k-accent-rgb), 0.3), rgba(var(--k-accent-2-rgb), 0.22));
+  border-color: rgba(var(--k-accent-rgb), 0.55);
+}
+.side__open-btn.is-listening {
+  background: linear-gradient(135deg, rgba(239, 68, 68, 0.3), rgba(244, 63, 94, 0.2));
+  border-color: rgba(239, 68, 68, 0.6);
+  color: #fecaca;
+}
+.side__open-btn kbd {
+  margin-left: auto;
+  font: 10px var(--k-mono);
+  color: var(--k-dim);
+  background: rgba(0, 0, 0, 0.32);
+  padding: 2px 5px;
+  border-radius: 5px;
+}
+
+/* Sidebar Navigation */
+.nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0 -12px;
+  padding: 0 12px;
+}
+.nav__title {
+  margin: 12px 10px 4px;
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--k-dim);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.nav__item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7.5px 10px;
+  border-radius: 10px;
+  color: var(--k-muted);
+  text-align: left;
+  width: 100%;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.nav__item:hover {
+  background: var(--k-panel-2);
+  color: var(--k-fg);
+}
+.nav__item.is-active {
+  background: rgba(var(--k-accent-rgb), 0.16);
+  color: var(--k-fg);
+  font-weight: 500;
+}
+.nav__item.is-active .nav__icon {
+  color: var(--k-accent);
+}
+/* Never cut: a label too long for the sidebar's width wraps onto a second line. */
+.nav__label {
+  flex: 1;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.25;
+}
+.nav__item small {
+  margin-left: auto;
+  color: var(--k-dim);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+/* Kaona Kit 1.2.0 `counter` (s9·b3): clips received from another device, on the Kaona Clipboard entry. */
+.nav__count {
+  margin-inline-start: auto;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #1a1325;
+  background: var(--kaona-accent, #c4a8ff);
+}
+.nav__count[hidden] {
+  display: none;
+}
+
+.side__foot {
+  flex: none;
+  margin: 10px -12px -12px;
+  padding: 10px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-top: 1px solid var(--k-line);
+}
+
+/* Kaona Studio Surface Cards (matching Kaona Capture & Kaona Player) */
+.kaona-glass-dock-dark {
+  background: rgba(18, 20, 27, 0.78);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  border: 1px solid var(--k-line);
+  box-shadow: 0 12px 30px -10px rgba(0, 0, 0, 0.55);
+}
+
+.kaona-glass-dock-light {
+  background: rgba(255, 255, 255, 0.85);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  border: 1px solid rgba(15, 18, 28, 0.08);
+  box-shadow: 0 10px 26px -8px rgba(20, 20, 30, 0.08);
+}
+
+.kaona-glass-card-dark {
+  background: rgba(255, 255, 255, 0.032);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.085);
+  box-shadow: 0 10px 28px -10px rgba(0, 0, 0, 0.45);
+}
+
+.kaona-glass-card-light {
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(15, 18, 28, 0.09);
+  box-shadow: 0 8px 24px -8px rgba(20, 20, 30, 0.06);
+}
+
+.kaona-glass-subtle-dark {
+  background: rgba(255, 255, 255, 0.028);
+  border: 1px solid rgba(255, 255, 255, 0.075);
+}
+
+.kaona-glass-subtle-light {
+  background: rgba(255, 255, 255, 0.68);
+  border: 1px solid rgba(15, 18, 28, 0.07);
+}
+
+.kaona-glass-lumen-dark {
+  background: linear-gradient(135deg, rgba(var(--k-accent-rgb), 0.13) 0%, rgba(var(--k-accent-2-rgb), 0.08) 100%);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(var(--k-accent-rgb), 0.28);
+  box-shadow: 0 12px 32px -10px rgba(0, 0, 0, 0.45);
+}
+
+.kaona-glass-lumen-light {
+  background: linear-gradient(135deg, rgba(var(--k-accent-rgb), 0.18) 0%, rgba(var(--k-accent-2-rgb), 0.16) 100%);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(var(--k-accent-rgb), 0.4);
+  box-shadow: 0 8px 24px -8px rgba(20, 20, 30, 0.06);
+}
+
+/* Ambient glow for the Floating Overlay Dictation Pill (Kaona Lavender & Cyan): the pill window has no
+   data-theme, so these stay literal and do not follow the dashboard's theme. */
+@keyframes pillListeningBreath {
+  0%, 100% {
+    box-shadow:
+      0 0 0 1px rgba(196, 168, 255, 0.28),
+      0 0 12px rgba(196, 168, 255, 0.22),
+      0 6px 18px rgba(0, 0, 0, 0.68);
+  }
+  50% {
+    box-shadow:
+      0 0 0 1px rgba(196, 168, 255, 0.42),
+      0 0 18px rgba(143, 211, 255, 0.28),
+      0 8px 20px rgba(0, 0, 0, 0.75);
+  }
+}
+
+.pill-ambient-idle {
+  box-shadow:
+    0 0 0 1px rgba(196, 168, 255, 0.18),
+    0 0 10px rgba(196, 168, 255, 0.12),
+    0 4px 14px rgba(0, 0, 0, 0.6);
+}
+
+.pill-ambient-hover {
+  box-shadow:
+    0 0 0 1px rgba(196, 168, 255, 0.32),
+    0 0 14px rgba(196, 168, 255, 0.22),
+    0 6px 18px rgba(0, 0, 0, 0.68);
+}
+
+.pill-listening-glow {
+  animation: pillListeningBreath 2.2s infinite ease-in-out;
+}
+
+.pill-processing-glow {
+  box-shadow:
+    0 0 0 1px rgba(196, 168, 255, 0.36),
+    0 0 14px rgba(196, 168, 255, 0.24),
+    0 6px 18px rgba(0, 0, 0, 0.7);
+}
+
+.pill-injected-glow {
+  box-shadow:
+    0 0 0 1px rgba(143, 211, 255, 0.42),
+    0 0 14px rgba(143, 211, 255, 0.24),
+    0 6px 18px rgba(0, 0, 0, 0.68);
+}
+
+/* ─── Kaona Kit 1.0.0 — Theme Integration & Priority Gestures (Kaona Flow) ─── */
+:root {
+  --kaona-accent: var(--k-accent);
+  --kaona-yes: #68bdb0;
+  --kaona-no: #ef5350;
+  --kaona-toast-top: 40px;
+  --kaona-toast-right: 16px;
+  --kaona-toast-z: 90;
+}
+
+/* Match Kaona Flow dark themes by default (system light override handled below) */
+.ktoast {
+  --kt-fg: rgba(243, 244, 248, 0.94);
+  --kt-dim: rgba(243, 244, 248, 0.62);
+  --kt-glass: rgba(20, 22, 30, 0.72);
+  --kt-solid: rgba(24, 26, 36, 0.97);
+  --kt-btn: rgba(var(--k-accent-rgb), 0.16);
+  --kt-btn-hi: rgba(var(--k-accent-rgb), 0.26);
+  --kt-edge: rgba(255, 255, 255, 0.14);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.02)), var(--kt-glass);
+}
+
+html[data-theme="light"] .ktoast {
+  --kt-fg: rgba(20, 21, 26, 0.92);
+  --kt-dim: rgba(20, 21, 26, 0.58);
+  --kt-glass: rgba(255, 255, 255, 0.78);
+  --kt-solid: rgba(255, 255, 255, 0.97);
+  --kt-btn: rgba(20, 21, 26, 0.08);
+  --kt-btn-hi: rgba(20, 21, 26, 0.14);
+  --kt-edge: rgba(20, 21, 26, 0.12);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.92), rgba(243, 244, 248, 0.85)), var(--kt-glass);
+}
+
+/* s4·c3 — Le micro qui respire pendant la dictée seulement (transform & opacity only) */
+.kf-rec-live {
+  position: relative;
+  isolation: isolate;
+}
+.kf-rec-live::before,
+.kf-rec-live::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: inherit;
+  border: 1.5px solid rgba(239, 68, 68, 0.55);
+  pointer-events: none;
+  animation: kf-rec-wave 1.55s cubic-bezier(0.22, 0.8, 0.22, 1) infinite;
+}
+.kf-rec-live::after {
+  animation-delay: 0.77s;
+}
+@keyframes kf-rec-wave {
+  0% {
+    transform: scale(0.98);
+    opacity: 0.72;
+  }
+  100% {
+    transform: scale(1.22);
+    opacity: 0;
+  }
+}
+
+/* s7·e1 — La forme d'onde qui se dessine de gauche à droite (scaleY only, GPU) */
+.kf-wave-bar {
+  transition: height 60ms ease-out;
+}
+.kf-wave-draw .kf-wave-bar {
+  /* Fondu seul, et fill-mode "backwards" : une animation qui garde son transform final
+     (scaleY(1) avec "both") l'emporte sur le scaleY inline de chaque barre, qui restent alors
+     toutes à la même hauteur au lieu de suivre la voix. */
+  animation: kf-wave-in 320ms cubic-bezier(0.22, 0.8, 0.22, 1) backwards;
+}
+@keyframes kf-wave-in {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+/* s4·d2 — Bouton d'envoi qui se remplit et passe au vert à coche */
+.kf-send-btn {
+  transition: transform 160ms cubic-bezier(0.22, 0.8, 0.22, 1), background-color 200ms ease, color 200ms ease, border-color 200ms ease;
+}
+.kf-send-btn.is-sent {
+  background: rgba(104, 189, 176, 0.22) !important;
+  border-color: rgba(104, 189, 176, 0.65) !important;
+  color: #8ee2d5 !important;
+  transform: scale(1.04);
+}
+html[data-theme="light"] .kf-send-btn.is-sent {
+  color: #0f766e !important;
+}
+
+/* s14·p1 — Deux prises qui se rejoignent quand un appareil apparaît */
+.kf-peer-join {
+  animation: kf-peer-emboite 380ms cubic-bezier(0.22, 0.8, 0.22, 1) both;
+}
+@keyframes kf-peer-emboite {
+  0% {
+    opacity: 0;
+    transform: translate3d(-10px, 0, 0) scale(0.92);
+  }
+  65% {
+    opacity: 1;
+    transform: translate3d(2px, 0, 0) scale(1.03);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+/* s7·d5 — Bandeau hors-ligne / retour Wi-Fi */
+.kf-net-banner {
+  animation: kf-net-slide 240ms cubic-bezier(0.22, 0.8, 0.22, 1) both;
+}
+@keyframes kf-net-slide {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -10px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+.kf-wifi-back {
+  animation: kf-wifi-lit 460ms cubic-bezier(0.22, 0.8, 0.22, 1) both;
+}
+@keyframes kf-wifi-lit {
+  0% {
+    opacity: 0.25;
+    transform: scale(0.84);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(1.12);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* Kaona Kit 1.2.0: under the four guard-rails the app's own transitions
+   and CSS animations stop too (hover colours, Tailwind `transition`, spinners): the result at once. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0s !important;
+    transition-delay: 0s !important;
+    animation-duration: 0s !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+  }
+}
+html:is(.kaona-calm, .kaona-lite, [data-perf="low"]) *,
+html:is(.kaona-calm, .kaona-lite, [data-perf="low"]) *::before,
+html:is(.kaona-calm, .kaona-lite, [data-perf="low"]) *::after {
+  transition-duration: 0s !important;
+  transition-delay: 0s !important;
+  animation-duration: 0s !important;
+  animation-delay: 0s !important;
+  animation-iteration-count: 1 !important;
+}
+
+/* Garde-fous globaux : prefers-reduced-motion, kaona-calm, kaona-lite, data-perf="low" */
+@media (prefers-reduced-motion: reduce) {
+  .kf-rec-live::before,
+  .kf-rec-live::after,
+  .kf-wave-draw .kf-wave-bar,
+  .kf-peer-join,
+  .kf-net-banner,
+  .kf-wifi-back,
+  .pill-listening-glow {
+    animation: none !important;
+  }
+  .kf-wave-bar,
+  .kf-send-btn {
+    transition: none !important;
+  }
+}
+html.kaona-calm .kf-rec-live::before,
+html.kaona-calm .kf-rec-live::after,
+html.kaona-calm .kf-wave-draw .kf-wave-bar,
+html.kaona-calm .kf-peer-join,
+html.kaona-calm .kf-net-banner,
+html.kaona-calm .kf-wifi-back,
+html.kaona-calm .pill-listening-glow,
+html.kaona-lite .kf-rec-live::before,
+html.kaona-lite .kf-rec-live::after,
+html.kaona-lite .kf-wave-draw .kf-wave-bar,
+html.kaona-lite .kf-peer-join,
+html.kaona-lite .kf-net-banner,
+html.kaona-lite .kf-wifi-back,
+html.kaona-lite .pill-listening-glow,
+html[data-perf="low"] .kf-rec-live::before,
+html[data-perf="low"] .kf-rec-live::after,
+html[data-perf="low"] .kf-wave-draw .kf-wave-bar,
+html[data-perf="low"] .kf-peer-join,
+html[data-perf="low"] .kf-net-banner,
+html[data-perf="low"] .kf-wifi-back,
+html[data-perf="low"] .pill-listening-glow {
+  animation: none !important;
+}
+html.kaona-calm .kf-wave-bar,
+html.kaona-calm .kf-send-btn,
+html.kaona-lite .kf-wave-bar,
+html.kaona-lite .kf-send-btn,
+html[data-perf="low"] .kf-wave-bar,
+html[data-perf="low"] .kf-send-btn {
+  transition: none !important;
+}
+
+/* Kaona Kit 1.1.0: KaonaSelect (components/KaonaSelect.tsx) takes the width given to its host. */
+.kaona-select-host > .kselect { width: 100%; }
+.kaona-select-host > .kselect .kselect__menu { z-index: 60; }

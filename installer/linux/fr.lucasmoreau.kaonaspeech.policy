@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC
+ "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- pkexec only ever starts /usr/lib/kaona-speech/install-update, which
+     re-checks the update's signature on a root-owned copy before dpkg reads it. This action names
+     the prompt ("install the Kaona Flow update") instead of the generic "run dpkg", and asks for
+     an administrator password every time (no cached authorization). -->
+<policyconfig>
+  <vendor>Kaona Studio</vendor>
+  <vendor_url>https://os.lucasmoreau.fr</vendor_url>
+  <action id="fr.lucasmoreau.kaonaspeech.install-update">
+    <description>Install a Kaona Flow update</description>
+    <description xml:lang="fr">Installer la mise à jour de Kaona Flow</description>
+    <message>Authentication is required to install the Kaona Flow update (signature checked again before installing).</message>
+    <message xml:lang="fr">Installer la mise à jour de Kaona Flow : authentification requise (la signature est revérifiée avant l'installation).</message>
+    <icon_name>kaona-speech</icon_name>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/kaona-speech/install-update</annotate>
+  </action>
+</policyconfig>

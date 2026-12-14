@@ -1,0 +1,14 @@
+{
+  "name": "kaona-speech",
+  "version": "2.6.1",
+  "private": true,
+  "license": "FSL-1.1-ALv2",
+  "author": "Lucas Moreau (Kaonaya)",
+  "description": "Kaona Flow — dictée vocale IA, clavier mobile et presse-papiers universel (Windows, macOS, Ubuntu, iOS, Android)",
+  "scripts": {
+    "build": "cd apps/desktop && npm run build",
+    "start": "cd apps/desktop && npm start",
+    "dev": "cd apps/desktop && npm run dev",
+    "engine": "engine\\.venv\\Scripts\\python.exe engine\\main.py"
+  }
+}

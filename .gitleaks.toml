@@ -1,0 +1,152 @@
+# Contrôle des secrets et des fuites d'informations personnelles (gitleaks).
+# Lancé en CI (.github/workflows/gitleaks.yml) et, si on le souhaite, avant chaque commit
+# (scripts/gitleaks-pre-commit.sh). Les règles ci-dessous sont génériques : aucune ne nomme une
+# machine, une personne ou un compte précis. Une liste de noms précis resterait hors de ce dépôt.
+
+title = "Kaona : garde-fous contre les fuites"
+
+[extend]
+# Les règles par défaut de gitleaks (clés d'API, jetons, clés privées, etc.).
+useDefault = true
+
+[[rules]]
+id = "kaona-tailnet-domaine"
+description = "Nom de machine sur un réseau privé Tailscale (*.ts.net)"
+regex = '''(?i)[a-z0-9][a-z0-9.-]*\.ts\.net\b'''
+keywords = [".ts.net"]
+  [[rules.allowlists]]
+  description = "Noms de réseau d'exemple (example, tail1234, tout nom contenant « tailnet »)"
+  regexes = ['''(?i)(?:^|\.)(?:[a-z0-9-]*tailnet[a-z0-9-]*|example|exemple|tail1234)\.ts\.net$''']
+
+[[rules]]
+id = "kaona-tailnet-adresse"
+description = "Adresse du réseau privé Tailscale (100.64.0.0/10)"
+regex = '''(?:^|[^0-9.])(100\.(?:6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])(?:\.[0-9]{1,3}){2})\b'''
+secretGroup = 1
+keywords = ["100."]
+
+[[rules]]
+id = "kaona-adresse-gmail"
+description = "Adresse de messagerie personnelle (gmail.com)"
+regex = '''(?i)[a-z0-9._%+-]+@(?:gmail|googlemail)\.com\b'''
+keywords = ["gmail.com", "googlemail.com"]
+
+[[rules]]
+id = "kaona-dossier-personnel-windows"
+description = "Chemin d'un dossier personnel Windows (C:\\Users\\<nom>\\)"
+regex = '''(?i)[a-z]:(?:\\{1,2}|/)users(?:\\{1,2}|/)[^\\/\s'"`<>%$*{}:|?]+(?:\\{1,2}|/)'''
+keywords = ["users"]
+  [[rules.allowlists]]
+  description = "Noms d'exemple, de tests ou de machines d'intégration continue"
+  regexTarget = "match"
+  regexes = ['''(?i)users(?:\\{1,2}|/)(?:YOU|user|runner|example|demo|vous|nom|name|username|kaona|autre|tester|test|alice|bob|me|a|x|u|l|public|default|all users|default user)(?:\\{1,2}|/)''']
+
+[[rules]]
+id = "kaona-dossier-personnel-macos"
+description = "Chemin d'un dossier personnel macOS (/Users/<nom>/)"
+regex = '''(?:^|[^A-Za-z0-9_.-])/(Users/[^/\s'"`<>%$*{}:|?]+)/'''
+secretGroup = 1
+# Le « / » de tête reste hors du groupe : sinon une exception par défaut de gitleaks
+# (chemins Unix « ^/home/… ») ferait disparaître l'alerte.
+keywords = ["/users/"]
+  [[rules.allowlists]]
+  description = "Noms d'exemple, de tests ou de machines d'intégration continue"
+  regexTarget = "match"
+  regexes = ['''(?i)/Users/(?:YOU|user|runner|example|demo|vous|nom|name|username|kaona|autre|tester|test|alice|bob|me|a|x|u|l|Shared)/''']
+
+[[rules]]
+id = "kaona-dossier-personnel-linux"
+description = "Chemin d'un dossier personnel Linux (/home/<nom>/)"
+regex = '''(?:^|[^A-Za-z0-9_.-])/(home/[^/\s'"`<>%$*{}:|?]+)/'''
+secretGroup = 1
+keywords = ["/home/"]
+  [[rules.allowlists]]
+  description = "Noms d'exemple, de tests ou de machines d'intégration continue"
+  regexTarget = "match"
+  regexes = ['''(?i)/home/(?:YOU|user|runner|example|demo|vous|nom|name|username|kaona|autre|tester|test|alice|bob|me|a|x|u|l)/''']
+
+[[rules]]
+id = "kaona-ip-privee-192-168"
+description = "Adresse d'un réseau local privé (192.168.x.x)"
+regex = '''(?:^|[^0-9.])(192\.168\.[0-9]{1,3}\.[0-9]{1,3})\b'''
+secretGroup = 1
+keywords = ["192.168."]
+# Aucune exception globale : les exemples prennent les plages de documentation (192.0.2.x, 198.51.100.x, 203.0.113.x).
+
+[[rules]]
+id = "kaona-ip-privee-10"
+description = "Adresse d'un réseau local privé (10.x.x.x)"
+regex = '''(?:^|[^0-9.])(10(?:\.[0-9]{1,3}){3})\b'''
+secretGroup = 1
+keywords = ["10."]
+
+[[rules]]
+id = "kaona-ip-privee-172"
+description = "Adresse d'un réseau local privé (172.16.0.0/12)"
+regex = '''(?:^|[^0-9.])(172\.(?:1[6-9]|2[0-9]|3[01])(?:\.[0-9]{1,3}){2})\b'''
+secretGroup = 1
+keywords = ["172."]
+
+[[rules]]
+id = "kaona-ipv6-locale"
+description = "Adresse IPv6 locale (fc00::/7 unique locale, fe80::/10 lien local)"
+regex = '''(?i)(?:^|[^0-9a-z:.])((?:f[cd][0-9a-f]{2}|fe[89ab][0-9a-f]):(?::|[0-9a-f]{1,4}:)[0-9a-f:]*)'''
+secretGroup = 1
+keywords = ["fc", "fd", "fe8", "fe9", "fea", "feb"]
+
+[[rules]]
+id = "kaona-chemin-travail-windows"
+description = "Chemin d'un poste Windows hors dossiers système (D:\\Travail\\…, D:/Projets/…)"
+regex = '''(?i)(?:^|[^a-z0-9_$%])([a-z]:(?:\\{1,2}|/)[^\\/\s'"`<>%$*{}:|?]+(?:\\{1,2}|/))'''
+secretGroup = 1
+keywords = [":\\", ":/"]
+  [[rules.allowlists]]
+  description = "Dossiers système de Windows et dossiers d'exemple génériques ; Users relève de la règle du dossier personnel"
+  regexes = ['''(?i)^[a-z]:(?:\\{1,2}|/)(?:Windows|Program Files|Program Files \(x86\)|ProgramData|Users|Videos|Vidéos)(?:\\{1,2}|/)$''']
+
+[[rules]]
+id = "kaona-cle-privee"
+description = "En-tête d'une clé privée (PEM, OpenSSH, PGP) ou clé de signature minisign / Tauri"
+regex = '''(?i)-----BEGIN (?:[A-Z]+ )*PRIVATE KEY(?: BLOCK)?-----|untrusted comment: (?:rsign|minisign) encrypted secret key'''
+keywords = ["private key", "secret key"]
+
+
+# Exceptions communes : valeurs factices de jeu d'essai, reconnaissables à leur forme.
+[[allowlists]]
+description = "Clés factices d'exemple (0123456789abcdef…, a1b2c3d4e5f6…, AbCdEfGhIjKlMnOp…)"
+targetRules = ["generic-api-key"]
+regexes = ['''(?i)(?:0123456789abcdef|a1b2c3d4e5f6|AbCdEfGhIjKlMnOp)''']
+
+# Exceptions propres à ce dépôt : seulement des faux positifs constatés sur main, chacun expliqué.
+
+[[allowlists]]
+description = "Valeurs vides d'un fichier d'exemple de variables d'environnement"
+targetRules = ["generic-api-key"]
+paths = ['''^\.env\.example$''']
+
+[[allowlists]]
+description = "Noms de clés de stockage iOS (kaona_xxx), pas des secrets"
+targetRules = ["generic-api-key"]
+regexes = ['''^kaona_[a-z0-9_]+$''']
+
+[[allowlists]]
+description = "Clé factice « AIza-test-… » d'un test"
+targetRules = ["generic-api-key"]
+regexes = ['''AIza-test-''']
+
+[[allowlists]]
+description = "Vecteurs de test de signature Ed25519 : clés publiques jetables, signatures d'exemple (voir le commentaire des fichiers)"
+targetRules = ["generic-api-key"]
+paths = ['''^engine/tests/test_update_signature\.py$''', '''^apps/desktop/scripts/check-updates\.mjs$''']
+
+[[allowlists]]
+description = "Début d'une plage privée écrite en notation CIDR (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, fc00::/7) : définition, pas une machine"
+targetRules = ["kaona-ip-privee-10", "kaona-ip-privee-172", "kaona-ip-privee-192-168", "kaona-tailnet-adresse", "kaona-ipv6-locale"]
+regexes = ['''^(?:10\.0\.0\.0|172\.16\.0\.0|192\.168\.0\.0|100\.64\.0\.0|fc00::)$''']
+
+[[allowlists]]
+description = "Adresses d'essai des tests de reconnaissance des plages privées (bornes et valeurs factices), limitées aux dossiers de tests"
+targetRules = ["kaona-ip-privee-10", "kaona-ip-privee-172", "kaona-ip-privee-192-168", "kaona-tailnet-adresse", "kaona-ipv6-locale"]
+condition = "AND"
+paths = ['''^engine/tests/''', '''^apps/android/app/src/test/''']
+regexes = ['''^(?:100\.101\.102\.103|100\.64\.0\.1|100\.64\.1\.2|100\.100\.100\.100|100\.127\.255\.254|10\.0\.0\.[1-9]|192\.168\.5\.(?:1|10|300)|172\.16\.0\.1|172\.31\.255\.254|172\.20\.1\.1|fe80::1)$''']

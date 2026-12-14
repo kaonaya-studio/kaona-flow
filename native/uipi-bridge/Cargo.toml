@@ -1,0 +1,21 @@
+[package]
+name = "kaona-uipi-bridge"
+version = "1.0.0"
+edition = "2021"
+publish = false
+description = "Kaona Speech: elevated paste bridge for administrator windows"
+
+# No dependency on purpose: this program runs with administrator rights, so it only
+# uses the Rust standard library and Windows system DLLs.
+[dependencies]
+
+[[bin]]
+name = "KaonaUipiBridge"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = "s"
+lto = true
+panic = "abort"
+strip = true
+codegen-units = 1

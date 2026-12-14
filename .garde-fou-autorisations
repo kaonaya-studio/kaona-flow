@@ -1,0 +1,6 @@
+# Exceptions du contrôle de fuites, publiables : règle | chemin (glob depuis la racine) | raison.
+# Jamais une valeur ici, seulement la règle, le chemin et pourquoi c'est sans danger.
+infra-tailscale | apps/android/app/src/**/*.kt | mode réseau VPN proposé à l'utilisateur (plage CGNAT 100.64.0.0/10), pas une machine du mainteneur
+infra-tailscale | apps/ios/**/*.swift | même mode réseau VPN côté iOS (plage CGNAT)
+infra-tailscale | engine/mobile_gateway.py | plage CGNAT 100.64.0.0/10 des VPN, acceptée par la passerelle mobile
+infra-tailscale | engine/tests/test_net_guard.py | test de la même plage CGNAT

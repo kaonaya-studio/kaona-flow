@@ -1,0 +1,142 @@
+# Kaona Flow for Ubuntu: builds the .deb (installer/build_linux_release.sh), installs it with apt,
+# replays the engine's first install exactly as Electron does it (apps/desktop/electron/main.cjs,
+# prepareLinuxEngine), starts the engine and runs the engine tests on Linux.
+# Artifact on a manual run only (one day): no release, no upload to kaona-api, no secret. Publishing stays manual
+# (installer/publish_linux_update.mjs), after a test on a real Linux desktop.
+name: Linux (.deb)
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "installer/build_linux_release.sh"
+      - "installer/lock_requirements.py"
+      - "engine/**"
+      - "apps/desktop/electron/**"
+      - "apps/desktop/scripts/pack-app.mjs"
+      - "apps/desktop/package.json"
+      - "apps/desktop/package-lock.json"
+      - ".github/workflows/linux-deb.yml"
+
+# Actions pinned by commit SHA: a moved tag cannot change what runs here.
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-deb-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  deb:
+    # 22.04: the oldest supported Ubuntu, so the .deb's libraries are the oldest it needs.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    env:
+      UV_VERSION: "0.11.7" # same as the build scripts (engine/tests/test_dependency_lock.py)
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+
+      - name: Build tools and uv ${{ env.UV_VERSION }}
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q rsync dpkg-dev xvfb desktop-file-utils
+          python3 -m pip install --user -q "uv==${UV_VERSION}"
+          echo "UV=$HOME/.local/bin/uv" >> "$GITHUB_ENV"
+          "$HOME/.local/bin/uv" --version
+
+      - name: Build the .deb
+        run: bash installer/build_linux_release.sh
+
+      - name: Package contents
+        run: |
+          DEB="$(ls dist-release/*.deb)"
+          echo "DEB=$DEB" >> "$GITHUB_ENV"
+          dpkg-deb -I "$DEB"
+          dpkg-deb -c "$DEB" > contents.txt
+          for f in "./opt/Kaona Speech/kaona-speech" "./opt/Kaona Speech/resources/app.asar" \
+                   "./opt/Kaona Speech/resources/bin/uv" "./opt/Kaona Speech/resources/engine/linux/run.py" \
+                   "./opt/Kaona Speech/resources/engine-build.txt" \
+                   "./usr/share/applications/fr.lucasmoreau.kaonaspeech.desktop" \
+                   "./usr/share/icons/hicolor/512x512/apps/kaona-speech.png"; do
+            grep -qF "$f" contents.txt || { echo "missing from the .deb: $f"; exit 1; }
+          done
+          ! grep -q "opt/Kaona Speech/resources/app/" contents.txt || { echo "resources/app shipped next to app.asar"; exit 1; }
+          grep -E "chrome-sandbox" contents.txt | grep -q "rwsr-xr-x root/root" || { echo "chrome-sandbox not setuid root"; exit 1; }
+          # No secret, local database or test file in the public package, and
+          # nothing writable by group or others (symlinks, "l", excluded).
+          if grep -E "(/\.env[^/]*|\.db|\.db-[a-z]+|\.sqlite[0-9]*|id_rsa[^/]*|\.pem|secrets\.dpapi|/engine/tests/.*)$" contents.txt; then
+            echo "secret, database or test file in the .deb"; exit 1
+          fi
+          if awk '$1 ~ /^[-d]/ && (substr($1,6,1)=="w" || substr($1,9,1)=="w")' contents.txt | grep .; then
+            echo "group- or world-writable entries in the .deb"; exit 1
+          fi
+          # The root update helper, its signature code and the polkit action.
+          grep -E "\./usr/lib/kaona-speech/install-update$" contents.txt | grep -q "rwxr-xr-x root/root" || { echo "install-update missing or not 0755 root"; exit 1; }
+          grep -E "\./usr/lib/kaona-speech/update_signature.py$" contents.txt | grep -q "rw-r--r-- root/root" || { echo "update_signature.py missing or not 0644 root"; exit 1; }
+          grep -E "\./usr/share/polkit-1/actions/fr.lucasmoreau.kaonaspeech.policy$" contents.txt | grep -q "rw-r--r-- root/root" || { echo "polkit action missing"; exit 1; }
+
+      - name: Install with apt (resolves Depends)
+        run: |
+          sudo apt-get install -y -q "./$DEB"
+          test -x "/opt/Kaona Speech/kaona-speech"
+          # The installed helper refuses, with the system python3 and no root, before touching anything.
+          test -x /usr/lib/kaona-speech/install-update
+          head -1 /usr/lib/kaona-speech/install-update | grep -qx '#!/usr/bin/python3 -I'
+          if /usr/lib/kaona-speech/install-update /tmp/x.deb 00 1.0.0; then echo "install-update ran without root"; exit 1; fi
+          # pkaction may exit non-zero on the runner even after printing the action: read its output.
+          pkaction --action-id fr.lucasmoreau.kaonaspeech.install-update --verbose > pkaction.txt 2>&1 || true
+          cat pkaction.txt
+          grep -q "exec.path -> /usr/lib/kaona-speech/install-update" pkaction.txt || { echo "polkit action not registered"; exit 1; }
+          desktop-file-validate /usr/share/applications/fr.lucasmoreau.kaonaspeech.desktop || true
+
+      - name: Engine first install, as Electron does it (main.cjs prepareLinuxEngine)
+        run: |
+          RES="/opt/Kaona Speech/resources"
+          ROOT="$HOME/.local/share/kaona-speech/runtime"
+          export UV_PYTHON_INSTALL_DIR="$ROOT/python" UV_PYTHON_PREFERENCE=only-managed UV_PYTHON_INSTALL_BIN=0
+          mkdir -p "$ROOT/data"
+          cp -R "$RES/engine" "$ROOT/engine"
+          "$RES/bin/uv" python install 3.12
+          "$RES/bin/uv" venv -q -p 3.12 "$ROOT/engine/.venv"
+          "$RES/bin/uv" pip install -q --require-hashes --no-config -p "$ROOT/engine/.venv/bin/python" \
+            -r "$ROOT/engine/linux/requirements.lock.txt"
+          cp "$RES/engine-build.txt" "$ROOT/engine-build.txt"
+          "$ROOT/engine/.venv/bin/python" -c "import sounddevice, evdev; print('sounddevice', sounddevice.__version__, '| PortAudio', sounddevice.get_portaudio_version()[1])"
+
+      - name: Engine starts and answers on 127.0.0.1:18765
+        run: |
+          ROOT="$HOME/.local/share/kaona-speech/runtime"
+          cd "$ROOT"
+          export KAONA_RESOURCES_DIR="/opt/Kaona Speech/resources"
+          # No desktop on the runner: a virtual X display, as a minimal X11 session.
+          ( xvfb-run -a "$ROOT/engine/.venv/bin/python" -m engine.linux.run > "$RUNNER_TEMP/engine.log" 2>&1 & echo $! > "$RUNNER_TEMP/engine.pid" )
+          for i in $(seq 1 90); do
+            code="$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18765/api/status || true)"
+            if [ "$code" != "000" ]; then echo "engine answered HTTP $code after ${i}s"; break; fi
+            if ! kill -0 "$(cat "$RUNNER_TEMP/engine.pid")" 2>/dev/null; then echo "engine exited"; tail -80 "$RUNNER_TEMP/engine.log"; exit 1; fi
+            sleep 1
+          done
+          kill "$(cat "$RUNNER_TEMP/engine.pid")" 2>/dev/null || true
+          tail -40 "$RUNNER_TEMP/engine.log"
+          [ "$code" != "000" ] || { echo "no answer within 90 s"; exit 1; }
+
+      - name: Engine tests on Linux (all of them)
+        run: |
+          PY="$HOME/.local/share/kaona-speech/runtime/engine/.venv/bin/python"
+          "$PY" -m unittest discover -s engine/tests -t .
+
+      # The .deb is kept only for a manual run, one day. A pull request still builds, installs and
+      # tests the package; it just does not store it.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: kaona-flow-linux-deb
+          path: |
+            dist-release/*.deb
+            dist-release/*.sha256
+          retention-days: 1
+          if-no-files-found: error

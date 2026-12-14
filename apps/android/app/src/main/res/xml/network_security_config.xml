@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Replaces the global android:usesCleartextTraffic="true".
+
+  - Plain HTTP stays possible only because the ContinuityMic gateway of the PC is reached at an
+    address the user types or scans (192.168.x.x, 10.x, 100.64/10 Tailscale…). This file cannot
+    express address ranges, so the "private or Tailscale only" rule is enforced in code for every
+    gateway URL: KaonaConfigStore.isCleartextAllowed, applied by
+    KaonaSpeechEngine.buildPcCandidateUrls.
+  - Every public host the app talks to is HTTPS only, subdomains included: no downgrade to HTTP,
+    even through a redirect or a mistyped URL.
+  - Only the system's certificate authorities, never one added by the user.
+-->
+<network-security-config xmlns:tools="http://schemas.android.com/tools">
+    <!-- Deliberate: the user's private PC addresses cannot be listed here (see above). -->
+    <base-config cleartextTrafficPermitted="true" tools:ignore="InsecureBaseConfiguration">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+
+    <domain-config cleartextTrafficPermitted="false">
+        <!-- Kaona ID, Kaona Clipboard relay, bug reports -->
+        <domain includeSubdomains="true">lucasmoreau.fr</domain>
+        <!-- Gemini -->
+        <domain includeSubdomains="true">googleapis.com</domain>
+        <!-- Groq Whisper -->
+        <domain includeSubdomains="true">groq.com</domain>
+        <!-- OpenAI Whisper -->
+        <domain includeSubdomains="true">openai.com</domain>
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </domain-config>
+</network-security-config>
