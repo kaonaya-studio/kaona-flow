@@ -1,0 +1,6 @@
+# Copy to local.properties (ignored by git) and set the real addresses there.
+# sdk.dir=/home/user/Android/Sdk
+# Kaona ID account server and share / bug-report relay, https origins only.
+# Missing or invalid: the feature is off and nothing is sent.
+kaona.apiUrl=https://api.example.com
+kaona.relayUrl=https://relay.example.com

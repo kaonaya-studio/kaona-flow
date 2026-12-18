@@ -7,7 +7,7 @@ import org.junit.Test
 import java.io.File
 
 /**
- * Manifest: cleartext limited to the PC on the LAN / Tailscale, no backup or
+ * Manifest: cleartext limited to the PC on the LAN / VPN, no backup or
  * device transfer. Also the Play release notes, which were wrong for 2.4.3 (243).
  * Gradle runs JVM tests from the module directory (apps/android/app).
  */
@@ -32,7 +32,7 @@ class KaonaManifestHardeningTest {
         for (bad in listOf(
             "http://8.8.8.8:18766",
             "http://example.com:18766",
-            "http://os.lucasmoreau.fr",
+            "http://relay.example.com",
             "http://172.32.0.1:18766",
             "http://100.128.0.1:18766",
             "http://192.168.5.1@evil.example/",
@@ -54,8 +54,11 @@ class KaonaManifestHardeningTest {
         assertTrue(manifest.contains("android:fullBackupContent=\"false\""))
         assertTrue(manifest.contains("android:dataExtractionRules=\"@xml/data_extraction_rules\""))
 
-        val nsc = read("src/main/res/xml/network_security_config.xml")
-        for (host in listOf("lucasmoreau.fr", "googleapis.com", "groq.com", "openai.com")) {
+        // Written at build time from this template, with the service hosts of the build.
+        val nsc = read("src/main/network_security_config.template.xml")
+        assertFalse("generated only", File("src/main/res/xml/network_security_config.xml").exists())
+        assertTrue(nsc.contains("        <!-- KAONA_SERVICE_DOMAINS -->"))
+        for (host in listOf("googleapis.com", "groq.com", "openai.com")) {
             assertTrue(host, nsc.contains("<domain includeSubdomains=\"true\">$host</domain>"))
         }
         assertTrue(nsc.contains("<domain-config cleartextTrafficPermitted=\"false\">"))

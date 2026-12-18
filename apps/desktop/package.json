@@ -7,12 +7,17 @@
   "author": "Lucas Moreau (Kaonaya)",
   "main": "electron/main.cjs",
   "scripts": {
+    "services": "node scripts/write-services-config.mjs",
+    "predev": "node scripts/write-services-config.mjs",
+    "prebuild": "node scripts/write-services-config.mjs",
+    "prestart": "node scripts/write-services-config.mjs",
     "dev:vite": "vite --port 5179",
     "dev:electron": "wait-on http://127.0.0.1:5179 && electron . --dev",
     "dev": "concurrently -k \"npm:dev:vite\" \"npm:dev:electron\"",
     "build": "vite build",
     "start": "electron .",
-    "test": "node scripts/check-no-emoji.mjs && node scripts/check-shortcuts.mjs && node scripts/check-shell.mjs && node scripts/check-pack.mjs && node scripts/check-clipboard.mjs && node scripts/check-clipboard-relay.mjs && node scripts/check-updates.mjs && node scripts/check-msix.mjs && node --test scripts/web-dictation.test.mjs ../../installer/publish-endpoint.test.mjs",
+    "test": "node scripts/check-no-emoji.mjs && node scripts/check-shortcuts.mjs && node scripts/check-app-shortcuts.mjs && node scripts/check-appearance.mjs && node scripts/check-shell.mjs && node scripts/check-watchers.mjs && node scripts/check-pack.mjs && node scripts/check-clipboard.mjs && node scripts/check-clipboard-relay.mjs && node scripts/check-updates.mjs && node scripts/check-msix.mjs && node scripts/check-bundle-strings.mjs && node scripts/check-light-theme.mjs && node scripts/check-i18n-dict-bug.mjs && node --test scripts/web-dictation.test.mjs ../../installer/publish-endpoint.test.mjs",
+    "test:lan:electron": "node scripts/test-lan-electron.mjs",
     "verify:motion": "node scripts/verify-motion-flow.mjs",
     "dist:win": "powershell -NoProfile -ExecutionPolicy Bypass -File ../../installer/build_win_release.ps1",
     "dist:msix": "powershell -NoProfile -ExecutionPolicy Bypass -File ../../installer/build_win_release.ps1 -SkipInstaller -SkipZip && node scripts/build-msix.mjs",
@@ -29,12 +34,6 @@
       "allowToChangeInstallationDirectory": true,
       "include": "../../installer/kaona-i18n.nsh"
     },
-    "publish": [
-      {
-        "provider": "generic",
-        "url": "https://os.lucasmoreau.fr/releases/kaona-speech"
-      }
-    ],
     "appx": {
       "identityName": "Kaonaya.KaonaFlow",
       "applicationId": "KaonaFlow",

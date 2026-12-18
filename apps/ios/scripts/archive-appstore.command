@@ -17,7 +17,8 @@
 # Résultat : le code de sortie dans .archive-result, le résumé dans archive.log,
 # la sortie complète de xcodebuild dans archive-xcodebuild.log.
 #
-# Le script s'ouvre dans le Terminal du Mac, seul endroit où la signature marche.
+# Repris de kaona-lens/ios/build-once.sh, sans l'agent launchd : Flow s'ouvre
+# dans le Terminal, comme ~/kaona-speech-iphone.command.
 
 set -u
 PATH=/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin
@@ -113,21 +114,25 @@ finish() {
   fi
 
   sed "s/__DESTINATION__/$MODE/" "$HERE/ExportOptions.plist" > "$IOS/build/ExportOptions.plist"
-  # Clé d'API App Store Connect, lue des variables d'environnement : ASC_KEY_ID, ASC_KEY_FILE
-  # (fichier .p8) et ASC_ISSUER_ID (ou ASC_ISSUER_ID_FILE). La clé reste sur le Mac, jamais
-  # dans le dépôt, et ses valeurs ne sont jamais écrites dans le journal.
+  # Clé d'API App Store Connect, seulement par l'environnement (aucun emplacement par défaut) :
+  # ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_PATH, ou KAONA_ASC_ENV_FILE (chemin d'un fichier qui les
+  # définit). La clé .p8 reste hors du dépôt et ses valeurs ne sont jamais écrites dans le journal.
   set --
-  if [ -z "${ASC_ISSUER_ID:-}" ] && [ -n "${ASC_ISSUER_ID_FILE:-}" ] && [ -f "$ASC_ISSUER_ID_FILE" ]; then
-    ASC_ISSUER_ID="$(tr -d ' \n\r' < "$ASC_ISSUER_ID_FILE")"
+  if [ -n "${KAONA_ASC_ENV_FILE:-}" ]; then
+    if [ -r "$KAONA_ASC_ENV_FILE" ]; then
+      . "$KAONA_ASC_ENV_FILE"
+    else
+      echo "KAONA_ASC_ENV_FILE illisible."
+      echo "RESULT=CHECKS_FAILED (rien n'est exporté ni envoyé)"; finish 66; exit 0
+    fi
   fi
-  if [ -n "${ASC_KEY_ID:-}" ] && [ -n "${ASC_ISSUER_ID:-}" ] && [ -f "${ASC_KEY_FILE:-}" ]; then
-    set -- -authenticationKeyPath "$ASC_KEY_FILE" -authenticationKeyID "$ASC_KEY_ID" \
+  if [ -n "${ASC_KEY_ID:-}" ] && [ -n "${ASC_ISSUER_ID:-}" ] && [ -f "${ASC_KEY_PATH:-}" ]; then
+    set -- -authenticationKeyPath "$ASC_KEY_PATH" -authenticationKeyID "$ASC_KEY_ID" \
            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
     echo "Clé d'API App Store Connect trouvée."
   fi
   if [ "$MODE" = "upload" ] && [ $# -eq 0 ]; then
-    echo "ASC_KEY_ID, ASC_KEY_FILE et ASC_ISSUER_ID (ou ASC_ISSUER_ID_FILE) manquent ou sont illisibles : l'envoi demande la clé App Store Connect."
-    echo "RESULT=UPLOAD_FAILED"; finish 78; exit 0
+    echo "Pas de clé d'API : l'envoi passe par le compte Apple connecté à Xcode."
   fi
   xcodebuild -exportArchive -archivePath "$ARCHIVE" -exportOptionsPlist "$IOS/build/ExportOptions.plist" \
     -exportPath "$EXPORT" -allowProvisioningUpdates "$@" >> "$FULL" 2>&1

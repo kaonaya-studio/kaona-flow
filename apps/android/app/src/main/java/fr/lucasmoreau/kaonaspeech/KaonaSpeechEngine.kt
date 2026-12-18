@@ -34,9 +34,9 @@ import kotlin.math.sqrt
 /**
  * Core Kaona Flow Audio Capture, Spectrum Analyzer, Deterministic Rules,
  * Post-Dictation Auto-Learn Diff Detector & Triple Transcription Router:
- *  1. PC ContinuityMic Gateway (LAN / Tailscale Whisper GPU)
+ *  1. PC ContinuityMic Gateway (LAN / VPN Whisper GPU)
  *  2. Autonomous Mobile Cloud AI (Gemini 2.5 Flash / Groq Whisper / OpenAI Whisper)
- *  3. 100% Strict Local Mode (LAN/Tailscale PC GPU or Android offline SpeechRecognizer)
+ *  3. 100% Strict Local Mode (LAN/VPN PC GPU or Android offline SpeechRecognizer)
  */
 object KaonaSpeechEngine {
 
@@ -74,7 +74,7 @@ object KaonaSpeechEngine {
 
     /**
      * Checks whether a host belongs strictly to RFC1918 LAN, loopback, mDNS (.local),
-     * or Tailscale (100.64.0.0/10 / .ts.net) — safe for 100% Strict Local Mode.
+     * or mesh-VPN (100.64.0.0/10) address — safe for 100% Strict Local Mode.
      */
     fun isPrivateLanOrTailscaleHost(hostOrUrl: String): Boolean {
         val raw = hostOrUrl.trim().lowercase(Locale.ROOT)
@@ -99,7 +99,7 @@ object KaonaSpeechEngine {
             if (a == 10) return true
             if (a == 192 && b == 168) return true
             if (a == 172 && b in 16..31) return true
-            // Seule la plage 100.64.0.0/10 (CGNAT, Tailscale) est privée ; le reste de
+            // Seule la plage 100.64.0.0/10 (CGNAT, VPN maillé) est privée ; le reste de
             // 100.0.0.0/8 est routé sur Internet.
             if (a == 100 && b in 64..127) return true
         }
@@ -108,7 +108,7 @@ object KaonaSpeechEngine {
 
     /**
      * Starts 16 kHz mono PCM voice capture (or Android offline SpeechRecognizer if Strict Local
-     * is active without a reachable LAN/Tailscale PC gateway).
+     * is active without a reachable LAN/VPN PC gateway).
      */
     fun startRecording(
         context: Context,
@@ -121,7 +121,7 @@ object KaonaSpeechEngine {
         val strictLocal = KaonaConfigStore.isStrictLocalOnly(appCtx)
         val cont = KaonaConfigStore.getContinuityConfig(appCtx)
 
-        // If Strict Local is ON and no LAN/Tailscale PC is configured, use Android Offline SpeechRecognizer directly
+        // If Strict Local is ON and no LAN/VPN PC is configured, use Android Offline SpeechRecognizer directly
         val hasLocalPcCandidate = cont.hasGateway && (
             isPrivateLanOrTailscaleHost(cont.host) || isPrivateLanOrTailscaleHost(cont.tailscaleUrl)
             )
@@ -472,7 +472,7 @@ object KaonaSpeechEngine {
         val cont = KaonaConfigStore.getContinuityConfig(context)
         val lang = KaonaI18n.resolveLocale(context)
 
-        // 1. Strict Local Mode: ONLY private LAN / Tailscale ContinuityMic PC allowed here (zero cloud)
+        // 1. Strict Local Mode: ONLY private LAN / VPN ContinuityMic PC allowed here (zero cloud)
         if (strictLocal || routingMode == "strict_local") {
             val candidateUrls = buildPcCandidateUrls(cont, strictLocalOnly = true)
             for (baseUrl in candidateUrls) {
@@ -522,7 +522,7 @@ object KaonaSpeechEngine {
                 urls.add(ts)
             }
         }
-        // Cleartext only to a private / Tailscale PC (see network_security_config.xml).
+        // Cleartext only to a private / mesh-VPN PC (see network_security_config.xml).
         // With a v3 pairing, https:// only (pinned), never a fallback to plain HTTP.
         return urls.filter {
             KaonaConfigStore.isCleartextAllowed(it) && (!cont.secure || it.startsWith("https://", ignoreCase = true))

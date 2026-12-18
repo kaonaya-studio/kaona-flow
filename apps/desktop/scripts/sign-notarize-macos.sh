@@ -8,12 +8,12 @@
 # apps/macos/build_full_app.sh --no-install; apps/macos/release_mac.command calls it:
 #   bash apps/desktop/scripts/sign-notarize-macos.sh "apps/macos/build/Kaona Speech.app" \
 #        "apps/macos/build/Kaona-Flow-2.4.2-darwin-aarch64.zip"
-# Notarization alone (no keychain needed), on an app already signed here:
+# Notarization alone (no keychain needed, works over SSH), on an app already signed here:
 #   bash apps/desktop/scripts/sign-notarize-macos.sh "<app>" "<zip>" --notarize-only
 #
-# Notarization uses an App Store Connect API key, with no default location. Required environment:
-#   ASC_KEY_ID (key ID), ASC_KEY_FILE (path of AuthKey_<ID>.p8), and ASC_ISSUER_ID or
-#   ASC_ISSUER_ID_FILE. Nothing is printed from them.
+# Notarization uses the App Store Connect API key of the Mac:
+#   ~/.appstoreconnect/private_keys/AuthKey_<KEY_ID>.p8 and ~/.appstoreconnect/issuer-id.txt
+# (KEY_ID: required ASC_KEY_ID=..., no default, e.g. ASC_KEY_ID=ABCDE12345). Nothing is printed from them.
 set -euo pipefail
 
 APP="${1:-}"
@@ -73,15 +73,9 @@ esac
 echo "2/4 Notarisation Apple (quelques minutes)…"
 [ -n "${ASC_KEY_ID:-}" ] || fail "ASC_KEY_ID manquant : identifiant de la clé App Store Connect (AuthKey_<ID>.p8), sans valeur par défaut"
 KEY_ID="$ASC_KEY_ID"
-KEY="${ASC_KEY_FILE:?ASC_KEY_FILE manquant : chemin du fichier AuthKey_<ID>.p8 de la clé App Store Connect}"
-[ -f "$KEY" ] || fail "ASC_KEY_FILE ne désigne pas un fichier lisible"
-if [ -n "${ASC_ISSUER_ID_FILE:-}" ]; then
-  [ -f "$ASC_ISSUER_ID_FILE" ] || fail "ASC_ISSUER_ID_FILE ne désigne pas un fichier lisible"
-  ISSUER="$(tr -d ' \n\r' < "$ASC_ISSUER_ID_FILE")"
-else
-  ISSUER="$(printf '%s' "${ASC_ISSUER_ID:-}" | tr -d ' \n\r')"
-fi
-[ -n "$ISSUER" ] || fail "ASC_ISSUER_ID (ou ASC_ISSUER_ID_FILE) manquant : issuer id App Store Connect"
+KEY="$HOME/.appstoreconnect/private_keys/AuthKey_${KEY_ID}.p8"
+ISSUER="$(tr -d ' \n\r' < "$HOME/.appstoreconnect/issuer-id.txt" 2>/dev/null || true)"
+[ -f "$KEY" ] && [ -n "$ISSUER" ] || fail "clé App Store Connect ou issuer-id introuvable"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 ditto -c -k --sequesterRsrc --keepParent "$APP" "$WORK/notarize.zip"

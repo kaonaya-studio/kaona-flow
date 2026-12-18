@@ -1,12 +1,13 @@
+import { ACCENT_CHOICES, readAccentColor, setAccentColor } from "../accentColor";
 import React, { useEffect, useRef, useState } from "react";
-import { CURRENT_OS, IS_LINUX, IS_MAC, IS_WINDOWS_STORE, osText, shortcutLabel } from "../platform";
+import { CURRENT_OS, IS_LINUX, IS_MAC, IS_WIN, IS_WINDOWS_STORE, osText, shortcutLabel } from "../platform";
 import { recordShortcutParts } from "../shortcutKeys";
+import { afterStartup, UPDATE_CHECK_AFTER_MS } from "../afterStartup";
 import KaonaIdCard from "./KaonaIdCard";
 import MacPermissionsCard from "./MacPermissionsCard";
 import LinuxPermissionsCard from "./LinuxPermissionsCard";
 import BugReportModal from "./BugReportModal";
 import KaonaClipboardPanel from "./KaonaClipboardPanel";
-import SubtitleStudioTab from "./SubtitleStudioTab";
 import OnboardingTour from "./OnboardingTour";
 import AskMemoryModal from "./AskMemoryModal";
 import {
@@ -72,6 +73,7 @@ import {
   Mic,
   Minus,
   Moon,
+  PanelLeft,
   Pencil,
   PhoneCall,
   Pin,
@@ -135,15 +137,12 @@ import {
   playKaonaLike,
   runKaonaConfirm,
   useKaonaCascade,
-  useKaonaPill,
 } from "./KaonaMotionKit";
 import {
   apiFetch,
-  CapturedEmailInfo,
   ConferenceItem,
   ContextBasketItem,
   DictionaryItem,
-  EmailReplyResult,
   ENGINE_HTTP,
   engineHeaders,
   openEngineSocket,
@@ -158,16 +157,42 @@ import {
 } from "../api";
 import { setPreviewNonAdmin, useAdminMode } from "../adminMode";
 import { KaonaSelect } from "./KaonaSelect";
+import { LanguageFlag } from "./LanguageFlag";
+import { ThemePreview, type ThemePreviewColors } from "./ThemePreview";
+import { RailTooltip } from "./RailTooltip";
+import { WindowResizeHandles } from "./WindowResizeHandles";
+import { ShortcutKeys } from "./ShortcutKeys";
+import { API_BASE } from "../services";
+import { Segmented } from "./Segmented";
+import { AppShortcutsHost, AppShortcutsList, WisprFlowNotice } from "./AppShortcuts";
+
+// Shortcut defaults: hold Ctrl+Win to dictate, Ctrl+Win+Space for hands-free (Fn and Fn+Space on
+// macOS); every other action starts without a shortcut. Same values as engine/storage/db.py.
+const SHORTCUT_DEFAULTS: Record<string, string> = {
+  shortcut_ptt: "Ctrl+Win",
+  shortcut_ptt_alt: "",
+  shortcut_handsfree: "Ctrl+Win+Space",
+  shortcut_command: "",
+  shortcut_selection_rewrite: "",
+  shortcut_quick_rephrase: "",
+  shortcut_quick_rephrase_prev: "",
+  shortcut_vision_aware: "",
+  shortcut_context_basket: "",
+  shortcut_conference_bookmark: "",
+  shortcut_paste_last: "",
+  shortcut_dismiss: "Shift+Escape",
+};
+const SHORTCUT_DEFAULTS_MAC: Record<string, string> = {
+  shortcut_ptt: "Fn",
+  shortcut_handsfree: "Fn+Space",
+};
 import { EngineSetupCard } from "./EngineSetupCard";
 
 type TabId =
   | "home"
   | "voice_companion"
   | "voice_clone"
-  | "prompt_architect"
-  | "email_reply"
   | "conference"
-  | "subtitles"
   | "dictionary"
   | "snippets"
   | "styles"
@@ -177,26 +202,28 @@ type TabId =
   | "audio"
   | "settings";
 
+// Day heading of the dictation list, in sentence case ("Aujourd'hui", "Hier", "Lundi 14 décembre").
 function formatDayGroupLabel(tsMs: number, localeCode: string = "en"): string {
   const d = new Date(tsMs);
   const now = new Date();
   const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   const yesterdayStart = todayStart - 86400000;
+  const firstUp = (s: string) => (s ? s.charAt(0).toLocaleUpperCase(localeCode) + s.slice(1) : s);
   try {
     const rtf = new Intl.RelativeTimeFormat(localeCode, { numeric: "auto" });
-    if (tsMs >= todayStart) return rtf.format(0, "day").toUpperCase();
-    if (tsMs >= yesterdayStart) return rtf.format(-1, "day").toUpperCase();
-    return d
-      .toLocaleDateString(localeCode, {
+    if (tsMs >= todayStart) return firstUp(rtf.format(0, "day"));
+    if (tsMs >= yesterdayStart) return firstUp(rtf.format(-1, "day"));
+    return firstUp(
+      d.toLocaleDateString(localeCode, {
         weekday: "long",
         day: "numeric",
         month: "long",
       })
-      .toUpperCase();
+    );
   } catch {
-    if (tsMs >= todayStart) return "TODAY";
-    if (tsMs >= yesterdayStart) return "YESTERDAY";
-    return d.toDateString().toUpperCase();
+    if (tsMs >= todayStart) return "Today";
+    if (tsMs >= yesterdayStart) return "Yesterday";
+    return d.toDateString();
   }
 }
 
@@ -206,15 +233,15 @@ const KAONA_THEMES: Array<{
   label: string;
   desc: string;
   swatchBg: string;
-  swatchAccent: string;
+  preview: ThemePreviewColors;
 }> = [
   {
     id: "default",
     i18nKey: "kaona-dark",
     label: "Sombre Kaona",
     desc: "Anthracite doux & reflets argent",
-    swatchBg: "#121317",
-    swatchAccent: "#e3e6ec",
+    swatchBg: "#0b0c10",
+    preview: { bg: "#0b0c10", side: "#15161b", card: "#17181e", line: "rgba(255,255,255,0.12)", fg: "#f3f4f8", accent: "#e3e6ec" },
   },
   {
     id: "oled",
@@ -222,52 +249,66 @@ const KAONA_THEMES: Array<{
     label: "Noir OLED",
     desc: "Noir pur contraste infini",
     swatchBg: "#000000",
-    swatchAccent: "#c4a8ff",
+    preview: { bg: "#000000", side: "#0b0b0d", card: "#0d0d10", line: "rgba(255,255,255,0.12)", fg: "#f3f4f8", accent: "#c4a8ff" },
   },
   {
     id: "violet",
     i18nKey: "violet-studio",
     label: "Violet Studio",
     desc: "Ambiance nocturne créative",
-    swatchBg: "#171126",
-    swatchAccent: "#d5b8ff",
+    swatchBg: "#110d1b",
+    preview: { bg: "#110d1b", side: "#1b1429", card: "#1f1833", line: "rgba(208,188,255,0.22)", fg: "#f6f2ff", accent: "#c4a8ff" },
   },
   {
     id: "warm",
     i18nKey: "warm-amber",
     label: "Ambre Chaud",
     desc: "Tons chauds apaisants",
-    swatchBg: "#191512",
-    swatchAccent: "#f0c987",
+    swatchBg: "#13100d",
+    preview: { bg: "#13100d", side: "#1d1813", card: "#221c16", line: "rgba(255,238,218,0.16)", fg: "#f9f3ec", accent: "#c4a8ff" },
   },
   {
     id: "glass",
     i18nKey: "frosted-slate",
     label: "Verre Dépoli",
     desc: "Translucidité givrée moderne",
-    swatchBg: "#161b24",
-    swatchAccent: "#8fd3ff",
+    swatchBg: "#080a10",
+    preview: { bg: "#080a10", side: "#131724", card: "#171c2c", line: "rgba(255,255,255,0.2)", fg: "#f3f4f8", accent: "#c4a8ff" },
   },
   {
     id: "light",
     i18nKey: "light-cream",
     label: "Clair",
     desc: "Interface lumineuse de jour",
-    swatchBg: "#f3f4f8",
-    swatchAccent: "#14151a",
+    swatchBg: "#d3d6dd",
+    preview: { bg: "#d3d6dd", side: "#dde0e6", card: "#e9ebef", line: "rgba(28,32,42,0.16)", fg: "#1c1e24", accent: "#8f6fe0" },
   },
 ];
 
 type SettingsSectionId = "appearance" | "audio" | "shortcuts" | "voice_commands" | "account";
 
-// Default sidebar width: the longest navigation label of the 15 languages ("Ondertitels & Bestanden",
-// 23 characters) with its icon and badge fits on one line. Narrower, labels wrap (never cut).
+// Default sidebar width. A label longer than the sidebar wraps onto a second line (never cut); the
+// handle on its edge widens it up to 340 px.
 const SIDEBAR_DEFAULT_WIDTH = 280;
+// Width of the collapsed sidebar (a rail of icons).
+const SIDEBAR_RAIL_WIDTH = 68;
+const INSP_DEFAULT_WIDTH = 282;
+const INSP_MIN_WIDTH = 240;
+const INSP_MAX_WIDTH = 480;
 // Windows and Linux: kaona-api's update check, the one the "Check for updates" button makes, also
-// runs by itself 5 minutes after launch and every 6 hours, never in 100 % Strict
+// runs by itself 10 seconds after launch (afterStartup) and every 6 hours, never in 100 % Strict
 // Local mode nor in the Store build. macOS: mac-updater.cjs checks and tells the window.
-const UPDATE_AUTO_FIRST_MS = 5 * 60 * 1000;
 const UPDATE_AUTO_EVERY_MS = 6 * 60 * 60 * 1000;
+
+// Dictionary categories a user can pick. "learned" is set by the engine and only offered when editing.
+const DICT_CATEGORIES = [
+  { id: "kaona" },
+  { id: "uppwind" },
+  { id: "music" },
+  { id: "video_photo" },
+  { id: "tech" },
+  { id: "personal" },
+] as const;
 
 export const Dashboard: React.FC = () => {
   const {
@@ -284,8 +325,15 @@ export const Dashboard: React.FC = () => {
     const saved = localStorage.getItem("kaona_theme") || "default";
     return KAONA_THEMES.some((t) => t.id === saved) ? saved : "default";
   });
+  const [accentHex, setAccentHex] = useState<string>(() => readAccentColor());
   const [livingCoverOn, setLivingCoverOn] = useState<boolean>(() => {
-    return localStorage.getItem("kaona_living_cover") !== "0";
+    // Off unless the user turned it on. A value saved before the setting was renamed is cleared once;
+    // after that the choice of the user is kept.
+    if (localStorage.getItem("kaona_animated_bg_v2") !== "1") {
+      localStorage.setItem("kaona_animated_bg_v2", "1");
+      localStorage.removeItem("kaona_living_cover");
+    }
+    return localStorage.getItem("kaona_living_cover") === "1";
   });
   const [soundsEnabled, setSoundsEnabled] = useState<boolean>(() => !isSoundsMuted());
   useEffect(() => {
@@ -303,6 +351,87 @@ export const Dashboard: React.FC = () => {
     // 248 was the old default (kept by its double-click reset): it cut the longest labels.
     return w >= 200 && w <= 340 && w !== 248 ? w : SIDEBAR_DEFAULT_WIDTH;
   });
+  const [sideCollapsed, setSideCollapsed] = useState<boolean>(
+    () => localStorage.getItem("kaona_side_collapsed") === "1"
+  );
+  const toggleSideCollapsed = React.useCallback(() => {
+    setSideCollapsed((prev) => {
+      const next = !prev;
+      localStorage.setItem("kaona_side_collapsed", next ? "1" : "0");
+      return next;
+    });
+  }, []);
+  const sideRef = useRef<HTMLElement | null>(null);
+  // Ctrl B (Cmd B on macOS) folds and unfolds the sidebar, from anywhere but a rich text field.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(IS_MAC ? e.metaKey : e.ctrlKey) || e.altKey || e.shiftKey || e.repeat) return;
+      if (e.key.toLowerCase() !== "b") return;
+      if ((e.target as HTMLElement | null)?.isContentEditable) return;
+      e.preventDefault();
+      toggleSideCollapsed();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [toggleSideCollapsed]);
+  // Windows: the window is transparent and the page draws its rounded shape (square once maximized).
+  const [windowMaximized, setWindowMaximized] = useState(false);
+  useEffect(() => window.kaonaElectron?.onDashboardMaximized?.(setWindowMaximized), []);
+  const roundWindow = IS_WIN && Boolean(window.kaonaElectron) && !windowMaximized;
+  useEffect(() => {
+    const el = document.documentElement;
+    if (roundWindow) el.setAttribute("data-round", "1");
+    else el.removeAttribute("data-round");
+    return () => el.removeAttribute("data-round");
+  }, [roundWindow]);
+  // The side panels resize from their inner edge; each width is kept between launches.
+  const readPanelWidth = (key: string, fallback: number, min: number, max: number) => {
+    try {
+      const v = Number(localStorage.getItem(key));
+      return Number.isFinite(v) && v >= min && v <= max ? v : fallback;
+    } catch {
+      return fallback;
+    }
+  };
+  const [inspWidth, setInspWidth] = useState<number>(() =>
+    readPanelWidth("kaona_insp_width", INSP_DEFAULT_WIDTH, INSP_MIN_WIDTH, INSP_MAX_WIDTH)
+  );
+  const handleStartInspResize = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const target = e.currentTarget;
+    target.setPointerCapture?.(e.pointerId);
+    const rtl = document.documentElement.dir === "rtl";
+    const x0 = e.clientX;
+    const w0 = inspWidth;
+    let last = w0;
+    const onMove = (ev: PointerEvent) => {
+      const dx = rtl ? ev.clientX - x0 : x0 - ev.clientX;
+      last = Math.max(INSP_MIN_WIDTH, Math.min(INSP_MAX_WIDTH, w0 + dx));
+      setInspWidth(last);
+    };
+    const onUp = () => {
+      target.removeEventListener("pointermove", onMove);
+      target.removeEventListener("pointerup", onUp);
+      target.removeEventListener("pointercancel", onUp);
+      try {
+        localStorage.setItem("kaona_insp_width", String(last));
+      } catch {
+        /* the width lasts for this session */
+      }
+    };
+    target.addEventListener("pointermove", onMove);
+    target.addEventListener("pointerup", onUp);
+    target.addEventListener("pointercancel", onUp);
+  };
+  const resetInspWidth = () => {
+    setInspWidth(INSP_DEFAULT_WIDTH);
+    try {
+      localStorage.removeItem("kaona_insp_width");
+    } catch {
+      /* ignore */
+    }
+  };
+  const [selectedHistoryId, setSelectedHistoryId] = useState<string | null>(null);
   const [styleSavedFlash, setStyleSavedFlash] = useState<string | null>(null);
   const [pillResetFlash, setPillResetFlash] = useState<boolean>(false);
   const [bugModalOpen, setBugModalOpen] = useState<boolean>(false);
@@ -413,8 +542,11 @@ export const Dashboard: React.FC = () => {
     e.preventDefault();
     const target = e.currentTarget;
     target.setPointerCapture?.(e.pointerId);
+    const rtl = document.documentElement.dir === "rtl";
     const onMove = (ev: PointerEvent) => {
-      const nextW = Math.max(200, Math.min(340, ev.clientX));
+      // The sidebar starts after the window's 8 px margin, on the right in right-to-left languages.
+      const edge = rtl ? window.innerWidth - ev.clientX : ev.clientX;
+      const nextW = Math.max(200, Math.min(340, Math.round(edge - 12)));
       setSideWidth(nextW);
       localStorage.setItem("kaona_side_width", String(nextW));
     };
@@ -600,29 +732,6 @@ export const Dashboard: React.FC = () => {
   const [enrichingHybridNotes, setEnrichingHybridNotes] = useState<boolean>(false);
   const [humanNotesSavedFlash, setHumanNotesSavedFlash] = useState<boolean>(false);
 
-  // Mode Prompt Architect state
-  type PromptStyleId =
-    | "structured"
-    | "bug_fix"
-    | "feature_spec"
-    | "refactoring"
-    | "checklist"
-    | "concise";
-  const [paRawInput, setPaRawInput] = useState<string>("");
-  const [paStructuredOutput, setPaStructuredOutput] = useState<string>("");
-  const [paTargetIde, setPaTargetIde] = useState<"antigravity" | "claude_code" | "cursor">("antigravity");
-  const [paFormatStyle, setPaFormatStyle] = useState<PromptStyleId>("structured");
-  const [paLoading, setPaLoading] = useState<boolean>(false);
-  const [paMeta, setPaMeta] = useState<{
-    provider?: string;
-    model?: string;
-    latency_ms?: number;
-    workspace_terms?: string[];
-  } | null>(null);
-  const [paQuickKeyInput, setPaQuickKeyInput] = useState<string>("");
-  const [paQuickKeySaved, setPaQuickKeySaved] = useState<string | null>(null);
-  const [paCopied, setPaCopied] = useState<boolean>(false);
-
   // Conference Bilingual / Translation state
   const [confLangView, setConfLangView] = useState<"original" | "translated" | "bilingual">("bilingual");
   const [translatingConfId, setTranslatingConfId] = useState<string | null>(null);
@@ -655,36 +764,13 @@ export const Dashboard: React.FC = () => {
   const [editingSuggestionId, setEditingSuggestionId] = useState<string | null>(null);
   const [editingSuggestionCustomName, setEditingSuggestionCustomName] = useState<string>("");
 
-  // v2.1.0: Context Basket (`Alt+Shift+!`), Voiceprints, Conference Bookmarks (`Alt+B`), & Smart Email Reply (`Alt+M`)
+  // v2.1.0: Context Basket (`Alt+Shift+!`), Voiceprints, Conference Bookmarks (`Alt+B`),
   const [contextBasket, setContextBasket] = useState<ContextBasketItem[]>([]);
   const [newBasketText, setNewBasketText] = useState<string>("");
   const [newBasketLabel, setNewBasketLabel] = useState<string>("");
   const [voiceprints, setVoiceprints] = useState<SpeakerVoiceprint[]>([]);
   const [bookmarkNoteDraft, setBookmarkNoteDraft] = useState<string>("");
   const [bookmarkFlash, setBookmarkFlash] = useState<string | null>(null);
-
-  // Smart Email Reply (`Alt+M`) state
-  const [capturedEmail, setCapturedEmail] = useState<CapturedEmailInfo | null>(null);
-  const [emailSourceText, setEmailSourceText] = useState<string>("");
-  const [emailSenderName, setEmailSenderName] = useState<string>("");
-  const [emailSubject, setEmailSubject] = useState<string>("");
-  const [emailInstructions, setEmailInstructions] = useState<string>("");
-  const [emailTone, setEmailTone] = useState<string>("professional");
-  const [emailIntent, setEmailIntent] = useState<string>("auto");
-  const [emailGeneratedReply, setEmailGeneratedReply] = useState<string>("");
-  const [emailLoading, setEmailLoading] = useState<boolean>(false);
-  const [emailCopied, setEmailCopied] = useState<boolean>(false);
-  const [emailPasted, setEmailPasted] = useState<boolean>(false);
-  const [emailHistory, setEmailHistory] = useState<EmailReplyResult[]>([]);
-  const [emailMeta, setEmailMeta] = useState<{
-    provider?: string;
-    model?: string;
-    latency_ms?: number;
-  } | null>(null);
-  const [emailAvailableModels, setEmailAvailableModels] = useState<
-    Array<{ id: string; provider: string; model: string; label: string; configured?: boolean }>
-  >([]);
-  const [emailSelectedModelId, setEmailSelectedModelId] = useState<string>("");
 
   // v2.2.0-beta: Salon Vocal IA Temps Réel (Mode 1 : Appel Téléphonique Full-Duplex + Barge-In + Voix Générative Puck)
   const [vcMessages, setVcMessages] = useState<any[]>([]);
@@ -1639,95 +1725,6 @@ export const Dashboard: React.FC = () => {
     } catch {}
   };
 
-  const handleCaptureOpenEmail = async () => {
-    try {
-      const res = await apiFetch<any>("/api/email-reply/capture", { method: "POST" });
-      const cap: CapturedEmailInfo | undefined = res?.captured_email || (res?.email_text !== undefined ? res : undefined);
-      if (cap) {
-        setCapturedEmail(cap);
-        setEmailSourceText(cap.email_text || "");
-        setEmailSenderName(cap.sender_name || "");
-        setEmailSubject(cap.subject || "");
-      }
-    } catch {}
-  };
-
-  const handleStartEmailReplyDictation = async () => {
-    try {
-      await apiFetch("/api/email-reply/shortcut", { method: "POST" });
-    } catch {}
-  };
-
-  const handleGenerateEmailReply = async (
-    intentOverride?: string,
-    toneOverride?: string,
-    pasteToApp: boolean = false,
-    modelIdOverride?: string
-  ) => {
-    const srcEmail = (emailSourceText || capturedEmail?.email_text || "").trim();
-    if (!srcEmail) return;
-    const toneVal = toneOverride || emailTone;
-    const intentVal = intentOverride || emailIntent;
-    const selModelId = modelIdOverride !== undefined ? modelIdOverride : emailSelectedModelId;
-    const selModelObj = emailAvailableModels.find((m) => m.id === selModelId);
-    if (toneOverride) setEmailTone(toneOverride);
-    if (intentOverride) setEmailIntent(intentOverride);
-    if (modelIdOverride !== undefined) setEmailSelectedModelId(modelIdOverride);
-    setEmailLoading(true);
-    try {
-      const res = await apiFetch<any>("/api/email-reply/generate", {
-        method: "POST",
-        body: JSON.stringify({
-          email_text: srcEmail,
-          user_instructions: emailInstructions.trim(),
-          tone: toneVal,
-          reply_intent: intentVal,
-          sender_name: emailSenderName.trim(),
-          subject: emailSubject.trim(),
-          auto_paste: pasteToApp,
-          preferred_provider: selModelObj?.provider,
-          preferred_model: selModelObj?.model,
-        }),
-      });
-      const replyObj = res?.result || res;
-      const replyTxt = replyObj?.reply_body ?? replyObj?.reply_text ?? "";
-      if (replyTxt) {
-        setEmailGeneratedReply(replyTxt);
-        setEmailMeta({
-          provider: replyObj.provider,
-          model: replyObj.model,
-          latency_ms: replyObj.latency_ms,
-        });
-        if (replyObj.sender_name && !emailSenderName) {
-          setEmailSenderName(replyObj.sender_name);
-        }
-        if ((replyObj.suggested_subject || replyObj.subject) && !emailSubject) {
-          setEmailSubject(replyObj.suggested_subject || replyObj.subject);
-        }
-        if (replyObj.id) {
-          setEmailHistory((prev) => [replyObj, ...prev.filter((h) => h.id !== replyObj.id)].slice(0, 20));
-        }
-      }
-      if (Array.isArray(res?.history)) {
-        setEmailHistory(res.history);
-      }
-    } catch {}
-    setEmailLoading(false);
-  };
-
-  const handlePasteEmailReply = async (textToPaste?: string) => {
-    const reply = (textToPaste ?? emailGeneratedReply).trim();
-    if (!reply) return;
-    try {
-      await apiFetch("/api/email-reply/paste", {
-        method: "POST",
-        body: JSON.stringify({ reply_text: reply }),
-      });
-      setEmailPasted(true);
-      window.setTimeout(() => setEmailPasted(false), 2200);
-    } catch {}
-  };
-
   const handleConfirmSpeakerSuggestion = async (
     confId: string,
     oldSpeaker: string,
@@ -1847,69 +1844,6 @@ export const Dashboard: React.FC = () => {
     );
   };
 
-  const transformInPromptArchitect = async (
-    textOverride?: string,
-    ideOverride?: "antigravity" | "claude_code" | "cursor",
-    styleOverride?: PromptStyleId,
-    providerOverride?: string
-  ) => {
-    const srcText = (textOverride !== undefined ? textOverride : paRawInput).trim();
-    if (!srcText) return;
-    if (textOverride !== undefined) setPaRawInput(srcText);
-    setPaLoading(true);
-    try {
-      const res = await apiFetch<any>("/api/prompt-architect/transform", {
-        method: "POST",
-        body: JSON.stringify({
-          raw_text: srcText,
-          target_ide: ideOverride || paTargetIde,
-          format_style: styleOverride || paFormatStyle,
-          preferred_provider: providerOverride || undefined,
-          include_workspace_context: true,
-        }),
-      });
-      if (res?.structured_prompt) {
-        setPaStructuredOutput(res.structured_prompt);
-        setPaMeta({
-          provider: res.provider,
-          model: res.model,
-          latency_ms: res.latency_ms,
-          workspace_terms: res.workspace_terms || [],
-        });
-      }
-    } catch {}
-    setPaLoading(false);
-  };
-
-  const handleSaveQuickKeyInArchitect = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const keyVal = paQuickKeyInput.trim();
-    if (!keyVal) return;
-    const isDeepSeek = keyVal.startsWith("sk-");
-    const payload = isDeepSeek ? { DEEPSEEK_API_KEY: keyVal } : { GEMINI_API_KEY: keyVal };
-    const nextProvider = isDeepSeek ? "deepseek" : "gemini";
-    const saved = await apiFetch("/api/keys", {
-      method: "PUT",
-      body: JSON.stringify(payload),
-    });
-    setMaskedKeys(saved);
-    await apiFetch("/api/settings", {
-      method: "PUT",
-      body: JSON.stringify({ llm_provider: nextProvider }),
-    });
-    setPaQuickKeyInput("");
-    setPaQuickKeySaved(
-      isDeepSeek
-        ? "Clé API DeepSeek enregistrée et activée par défaut !"
-        : "Clé API Google Gemini enregistrée et activée par défaut !"
-    );
-    setTimeout(() => setPaQuickKeySaved(null), 5000);
-    await loadAll();
-    if (paRawInput.trim()) {
-      transformInPromptArchitect(paRawInput, paTargetIde, paFormatStyle, nextProvider);
-    }
-  };
-
   const searchQueryRef = useRef<string>(searchQuery);
   searchQueryRef.current = searchQuery;
   const initialLoadedRef = useRef<boolean>(false);
@@ -1923,9 +1857,6 @@ export const Dashboard: React.FC = () => {
         apiFetch<any[]>("/api/recovery").catch(() => []),
       ]);
       setHistory(hist);
-      if (Array.isArray(hist) && hist.length > 0) {
-        setPaRawInput((prev) => (prev.trim() ? prev : hist[0].polished_text || hist[0].raw_text || ""));
-      }
       setStats(stat);
       setRecoverableList(Array.isArray(recs) ? recs : []);
     } catch {}
@@ -2017,9 +1948,6 @@ export const Dashboard: React.FC = () => {
         }
       } catch {}
       setHistory(hist);
-      if (Array.isArray(hist) && hist.length > 0) {
-        setPaRawInput((prev) => (prev.trim() ? prev : hist[0].polished_text || hist[0].raw_text || ""));
-      }
       setStats(stat);
       setRecoverableList(Array.isArray(recs) ? recs : []);
       return true;
@@ -2030,7 +1958,7 @@ export const Dashboard: React.FC = () => {
 
   const loadExtras = async (includeStaticProfile: boolean = false) => {
     try {
-      const [dict, snips, styls, aud, nts, confs, vcRes, visState, basketRes, vpRes, emailSt, vcCompSt, vcCloneSt] =
+      const [dict, snips, styls, aud, nts, confs, vcRes, visState, basketRes, vpRes, vcCompSt, vcCloneSt] =
         await Promise.all([
           apiFetch<DictionaryItem[]>("/api/dictionary").catch(() => []),
           apiFetch<SnippetItem[]>("/api/snippets").catch(() => []),
@@ -2042,7 +1970,6 @@ export const Dashboard: React.FC = () => {
           apiFetch("/api/vision-aware/state").catch(() => null),
           apiFetch("/api/context-basket").catch(() => null),
           apiFetch("/api/voiceprints").catch(() => null),
-          apiFetch("/api/email-reply/state").catch(() => null),
           apiFetch("/api/voice-companion/status").catch(() => null),
           apiFetch("/api/voice-clone/status").catch(() => null),
         ]);
@@ -2076,25 +2003,6 @@ export const Dashboard: React.FC = () => {
         setCloneStudioStatus(vcCloneSt);
         if (Array.isArray(vcCloneSt.clones)) {
           setClonesList(vcCloneSt.clones);
-        }
-      }
-      if (emailSt) {
-        if (emailSt.captured_email?.email_text) {
-          setCapturedEmail(emailSt.captured_email);
-          setEmailSourceText((prev) => (prev.trim() ? prev : emailSt.captured_email.email_text || ""));
-          setEmailSenderName((prev) => (prev.trim() ? prev : emailSt.captured_email.sender_name || ""));
-          setEmailSubject((prev) => (prev.trim() ? prev : emailSt.captured_email.subject || ""));
-        }
-        if (Array.isArray(emailSt.history)) {
-          setEmailHistory(emailSt.history);
-        }
-        if (Array.isArray(emailSt.available_models) && emailSt.available_models.length > 0) {
-          setEmailAvailableModels(emailSt.available_models);
-          setEmailSelectedModelId((prev) =>
-            prev && emailSt.available_models.some((m: any) => m.id === prev)
-              ? prev
-              : emailSt.default_model_id || emailSt.available_models[0].id
-          );
         }
       }
       if (includeStaticProfile) {
@@ -2216,7 +2124,6 @@ export const Dashboard: React.FC = () => {
             } catch {}
           } else if (data.type === "history_updated") {
             if (data.entry?.polished_text) {
-              setPaRawInput(data.entry.polished_text);
               setSandboxText(data.entry.polished_text);
             }
             refreshHistory();
@@ -2273,45 +2180,9 @@ export const Dashboard: React.FC = () => {
                 })
                 .catch(() => {});
             }
-          } else if (data.type === "email_reply_captured") {
-            const cap = data.captured || data.captured_email;
-            if (cap) {
-              setCapturedEmail(cap);
-              setEmailSourceText(cap.email_text || "");
-              setEmailSenderName(cap.sender_name || "");
-              setEmailSubject(cap.subject || "");
-            }
-          } else if (data.type === "email_reply_generated") {
-            if (data.result) {
-              const replyTxt = data.result.reply_body ?? data.result.reply_text ?? "";
-              setEmailGeneratedReply(replyTxt);
-              if (data.result.email_text) setEmailSourceText(data.result.email_text);
-              if (data.result.sender_name) setEmailSenderName(data.result.sender_name);
-              if (data.result.suggested_subject || data.result.subject) {
-                setEmailSubject(data.result.suggested_subject || data.result.subject);
-              }
-              setEmailMeta({
-                provider: data.result.provider,
-                model: data.result.model,
-                latency_ms: data.result.latency_ms,
-              });
-              if (data.result.id) {
-                setEmailHistory((prev) =>
-                  [data.result, ...prev.filter((h) => h.id !== data.result.id)].slice(0, 20)
-                );
-              }
-            }
           } else if (data.type === "vision_architect_completed") {
             if (data.result) {
               setLastVisionCapture(data.result);
-              if (data.result.raw_text) setPaRawInput(data.result.raw_text);
-              if (data.result.structured_prompt) setPaStructuredOutput(data.result.structured_prompt);
-              setPaMeta({
-                provider: data.result.provider,
-                model: data.result.model,
-                latency_ms: data.result.latency_ms,
-                workspace_terms: data.result.workspace_terms || [],
-              });
             }
           } else if (data.type === "notes_updated") {
             refreshNotes();
@@ -2401,8 +2272,9 @@ export const Dashboard: React.FC = () => {
     try {
       let remoteData: any = null;
       try {
+        if (!API_BASE) throw new Error("update server not configured");
         const r = await fetch(
-          `https://kaona-api.lucasmoreau.fr/v1/updates/speech/check?version=${encodeURIComponent(versionInfo.version)}&platform=${IS_MAC ? "darwin-aarch64" : IS_LINUX ? "linux-x86_64" : "windows-x86_64"}`,
+          `${API_BASE}/v1/updates/speech/check?version=${encodeURIComponent(versionInfo.version)}&platform=${IS_MAC ? "darwin-aarch64" : IS_LINUX ? "linux-x86_64" : "windows-x86_64"}`,
           { signal: AbortSignal.timeout(3500) }
         );
         if (r.ok) remoteData = await r.json();
@@ -2459,9 +2331,9 @@ export const Dashboard: React.FC = () => {
           apiFetch<{ version?: unknown }>("/api/version"),
         ]);
         const version = String(engineVersion?.version || "");
-        if (stopped || engineSettings?.strict_local_only !== false || !version) return;
+        if (stopped || engineSettings?.strict_local_only !== false || !version || !API_BASE) return;
         const r = await fetch(
-          `https://kaona-api.lucasmoreau.fr/v1/updates/speech/check?version=${encodeURIComponent(version)}&platform=${IS_LINUX ? "linux-x86_64" : "windows-x86_64"}`,
+          `${API_BASE}/v1/updates/speech/check?version=${encodeURIComponent(version)}&platform=${IS_LINUX ? "linux-x86_64" : "windows-x86_64"}`,
           { signal: AbortSignal.timeout(5000) }
         );
         if (!r.ok) return;
@@ -2471,12 +2343,12 @@ export const Dashboard: React.FC = () => {
         }
       } catch {}
     };
-    const first = window.setTimeout(run, UPDATE_AUTO_FIRST_MS);
+    const cancelFirst = afterStartup(run, UPDATE_CHECK_AFTER_MS);
     const every = window.setInterval(run, UPDATE_AUTO_EVERY_MS);
     return () => {
       stopped = true;
       off?.();
-      window.clearTimeout(first);
+      cancelFirst();
       window.clearInterval(every);
     };
   }, []);
@@ -2555,7 +2427,6 @@ export const Dashboard: React.FC = () => {
     });
   const rowOf = (el?: Element | null) => (el ? el.closest("[data-kcascade-key]") : null);
   const historyListRef = useRef<HTMLDivElement | null>(null);
-  const settingsTabsRef = useRef<HTMLDivElement | null>(null);
   const dictListRef = useRef<HTMLDivElement | null>(null);
   const snippetListRef = useRef<HTMLDivElement | null>(null);
   const noteListRef = useRef<HTMLDivElement | null>(null);
@@ -2709,7 +2580,7 @@ export const Dashboard: React.FC = () => {
         method: "POST",
         body: JSON.stringify(bodyPayload),
       });
-      setDictIoFlash(`${res?.imported ?? 0} mot(s) importé(s)`);
+      setDictIoFlash(t("dict.imported", { count: res?.imported ?? 0 }));
       window.setTimeout(() => setDictIoFlash(null), 4000);
       refreshDictionary();
     } catch {}
@@ -3032,11 +2903,11 @@ export const Dashboard: React.FC = () => {
             key={idx}
             type="button"
             onClick={() => seekConferenceAudioTo(sec)}
-            className="inline-flex items-center gap-1 px-2 py-0.5 mx-0.5 rounded-full text-[10.5px] font-mono font-semibold bg-[#68bdb0]/20 text-[#9fd9cf] border border-[#68bdb0]/40 hover:bg-[#68bdb0]/35 cursor-pointer transition"
+            className="k-liquid k-liquid--sm inline-flex items-center gap-1 cursor-pointer transition k-liquid--accent"
             title="Cliquer pour écouter ce passage dans l'audio de la conférence"
           >
-            ▶ {m[1]}:{m[2]}
-            {m[3] ? ` • ${m[3].trim()}` : ""}
+            <span className="k-lab">▶ {m[1]}:{m[2]}
+            {m[3] ? ` • ${m[3].trim()}` : ""}</span>
           </button>
         );
       }
@@ -3321,10 +3192,52 @@ export const Dashboard: React.FC = () => {
     return groups;
   }, [history, lang, pendingDelete]);
   useKaonaCascade(historyListRef, groupedHistory);
-  useKaonaPill(settingsTabsRef, `${activeTab}|${settingsSection}`);
+
+  // The dictation shown in the details island: the one clicked, else the most recent.
+  const inspEntry: HistoryEntry | null = React.useMemo(() => {
+    const visible = history.filter((h) => !pendingDelete.has(`history:${h.id}`));
+    return visible.find((h) => h.id === selectedHistoryId) || visible[0] || null;
+  }, [history, pendingDelete, selectedHistoryId]);
+  const inspTone = inspEntry?.style_id ? styles.find((s) => s.id === inspEntry.style_id)?.name || "" : "";
+  const formatEntryTime = (tsMs: number) => {
+    try {
+      return new Date(tsMs).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" });
+    } catch {
+      return new Date(tsMs).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    }
+  };
+  const formatDuration = (sec: number) => {
+    const s = Math.max(0, Math.round(sec || 0));
+    if (!s) return "";
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  };
   useKaonaCascade(dictListRef, filteredDictionary.length + "|" + dictSearch + "|" + dictFilter);
   useKaonaCascade(snippetListRef, snippets);
   useKaonaCascade(noteListRef, notes);
+
+  // Dictionary category label in the interface language (brand names stay as they are).
+  const dictCategoryLabel = (id: string, short = false): string => {
+    switch (id) {
+      case "all":
+        return t("dict.cat.all");
+      case "kaona":
+        return "Kaona";
+      case "uppwind":
+        return "Uppwind";
+      case "music":
+        return t("dict.cat.music");
+      case "video_photo":
+        return t("dict.cat.videoPhoto");
+      case "tech":
+        return t("dict.cat.tech");
+      case "personal":
+        return t("dict.cat.personal");
+      case "learned":
+        return short ? t("dict.cat.learnedShort") : t("dict.cat.learned");
+      default:
+        return id;
+    }
+  };
 
   // Kaona Studio Semantic Tokens (matching Kaona Capture & Kaona Player)
   const bgMain = isDark
@@ -3337,22 +3250,27 @@ export const Dashboard: React.FC = () => {
   const bgSubtle = isDark
     ? "kaona-glass-subtle-dark rounded-xl"
     : "kaona-glass-subtle-light rounded-xl";
-  const bgHoverRow = isDark ? "hover:bg-white/[0.04]" : "hover:bg-black/[0.03]";
+  const bgHoverRow = isDark ? "hover:bg-white/[0.04]" : "hover:bg-black/[0.4]";
   const textPrimary = isDark ? "text-[#f3f4f8]" : "text-[#14151a]";
   const textSecondary = isDark ? "text-[#b6bad0]" : "text-[#545863]";
-  const textMuted = isDark ? "text-[#7d8299]" : "text-[#858994]";
-  const btnPrimary = isDark
-    ? "bg-[#c4a8ff] hover:bg-[#d3beff] text-[#0b0c10] font-semibold shadow-[0_4px_16px_rgba(196,168,255,0.25)]"
-    : "bg-[#14151a] hover:bg-[#282a30] text-white font-semibold shadow-[0_4px_14px_rgba(0,0,0,0.15)]";
-  const btnSecondary = isDark
-    ? "bg-white/[0.05] hover:bg-white/[0.10] border border-white/[0.10] text-[#f3f4f8]"
-    : "bg-white/85 hover:bg-white border border-black/[0.08] text-[#14151a]";
+  const textMuted = isDark ? "text-[#7d8299]" : "text-[#5f626c]";
+  // Main button: the app colour as a faint fill and a thin edge, never a solid block.
+  // A shortcut as the text shows it; an empty setting means no shortcut.
+  const scShown = (v?: string) => shortcutLabel(v) || t("settings.shortcuts.none");
+  const shortcutDefault = (key: string): string =>
+    (IS_MAC && SHORTCUT_DEFAULTS_MAC[key]) || SHORTCUT_DEFAULTS[key] || "";
+  // Shortcuts set in Settings: a combination added to an action must not duplicate one of them.
+  const builtinShortcutOwners = Object.keys(SHORTCUT_DEFAULTS)
+    .filter((k) => typeof settings[k] === "string" && settings[k])
+    .map((k) => ({ id: `setting:${k}`, label: t(`sc.${k}` as TranslationKey), combo: String(settings[k]) }));
+  const btnPrimary = "k-liquid k-liquid--accent k-liquid--sm";
+  const btnSecondary = "k-liquid k-liquid--sm";
   const calloutLumen = isDark
     ? "kaona-glass-lumen-dark text-[#f3f4f8] rounded-2xl"
     : "kaona-glass-lumen-light text-[#14151a] rounded-2xl";
   const inputStyle = isDark
-    ? "bg-white/[0.04] border border-white/[0.12] text-[#f3f4f8] placeholder:text-[#7d8299] focus:border-[#c4a8ff]"
-    : "bg-white border border-black/[0.12] text-[#14151a] placeholder:text-[#858994] focus:border-[#c4a8ff]";
+    ? "bg-white/[0.04] border border-white/[0.12] text-[#f3f4f8] placeholder:text-[#7d8299] focus:border-(--kg-tint)"
+    : "bg-black/45 border border-white/[0.14] text-[#1c1e24] placeholder:text-[#6b6e78] focus:border-(--kg-tint)";
 
   const geminiConfigured = Boolean(maskedKeys["GEMINI_API_KEY"]?.configured);
   const geminiKeyFormatInvalid = Boolean(
@@ -3367,8 +3285,11 @@ export const Dashboard: React.FC = () => {
 
   return (
     <div
-      className="kaona-shell"
-      style={{ ["--side-w" as any]: `${sideWidth}px` }}
+      className={`kaona-shell${activeTab === "home" ? " has-insp" : ""}${sideCollapsed ? " is-rail" : ""}${IS_MAC ? " is-mac" : ""}`}
+      style={{
+        ["--side-w" as any]: `${sideCollapsed ? SIDEBAR_RAIL_WIDTH : sideWidth}px`,
+        ["--insp-w" as any]: `${inspWidth}px`,
+      }}
     >
       {/* ─── LIVING COVER AMBIENT GLOW (matching Kaona Capture & Kaona Player) ─── */}
       <div className={`living-cover ${livingCoverOn ? "is-on" : ""}`}>
@@ -3377,89 +3298,107 @@ export const Dashboard: React.FC = () => {
         <div className="living-cover__blob living-cover__blob--2" />
       </div>
 
-      {/* ─── TOP-RIGHT KAONA WINDOW CONTROLS (.k-winbar) ─── */}
-      <div className={`k-winbar${IS_MAC ? " k-winbar--mac" : ""}`} aria-label="Kaona Window Controls">
-        <div className="k-winbtns">
-          <div className="k-winbtns k-winbar__ctl">
-            {availableUpdate && !IS_WINDOWS_STORE && (
-              <button
-                type="button"
-                className="k-winbtn k-winbtn--ctl k-winbtn--update"
-                title={t("win.updateAvailable", { version: availableUpdate.version })}
-                aria-label={t("win.updateAvailable", { version: availableUpdate.version })}
-                onClick={openAvailableUpdate}
-              >
-                <svg viewBox="0 0 12 12" width="11" height="11" fill="none" stroke="currentColor" strokeWidth="1.1" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M6 1.5v6.2" />
-                  <path d="M3.4 5.2 6 7.8l2.6-2.6" />
-                  <path d="M1.8 10.4h8.4" />
-                </svg>
-                <span className="k-winbtn__dot" aria-hidden="true" />
-              </button>
-            )}
-            <button
-              type="button"
-              className="k-winbtn k-winbtn--ctl k-winbtn--min"
-              title={t("win.minimize")}
-              aria-label={t("win.minimize")}
-              onClick={() => window.kaonaElectron?.minimizeDashboard()}
-            >
-              <svg
-                viewBox="0 0 11 11"
-                width="10"
-                height="10"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1"
-              >
-                <path d="M0.5 5.5h10" />
-              </svg>
-            </button>
+      {roundWindow && <WindowResizeHandles />}
 
+      {/* Window drag strip above the content and details islands */}
+      <div className="k-winbar" aria-hidden="true" />
+
+      {/* Window buttons, top corner: thin strokes on Windows and Linux, three soft dots on macOS */}
+      <div className={`k-winbtns${IS_MAC ? " k-winbtns--mac" : ""}`}>
+        {availableUpdate && !IS_WINDOWS_STORE && (
+          <button
+            type="button"
+            className="k-winbtn k-winbtn--update"
+            title={t("win.updateAvailable", { version: availableUpdate.version })}
+            aria-label={t("win.updateAvailable", { version: availableUpdate.version })}
+            onClick={openAvailableUpdate}
+          >
+            <svg viewBox="0 0 12 12" width="11" height="11" fill="none" stroke="currentColor" strokeWidth="1.1" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M6 1.5v6.2" />
+              <path d="M3.4 5.2 6 7.8l2.6-2.6" />
+              <path d="M1.8 10.4h8.4" />
+            </svg>
+            <span className="k-winbtn__dot" aria-hidden="true" />
+          </button>
+        )}
+        {IS_MAC ? (
+          <>
             <button
               type="button"
-              className="k-winbtn k-winbtn--ctl k-winbtn--max"
+              className="k-dot k-dot--g"
               title={t("win.maximize")}
               aria-label={t("win.maximize")}
               onClick={() => window.kaonaElectron?.maximizeDashboard()}
             >
-              <svg
-                viewBox="0 0 11 11"
-                width="10"
-                height="10"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1"
-              >
-                <rect x="0.5" y="0.5" width="10" height="10" />
+              <svg viewBox="0 0 6 6" aria-hidden="true">
+                <path d="M1 3h4M3 1v4" />
               </svg>
             </button>
-
             <button
               type="button"
-              className="k-winbtn k-winbtn--ctl k-winbtn--close"
+              className="k-dot k-dot--y"
+              title={t("win.minimize")}
+              aria-label={t("win.minimize")}
+              onClick={() => window.kaonaElectron?.minimizeDashboard()}
+            >
+              <svg viewBox="0 0 6 6" aria-hidden="true">
+                <path d="M1 3h4" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              className="k-dot k-dot--r"
               title={t("win.close")}
               aria-label={t("win.close")}
               onClick={() => window.kaonaElectron?.closeDashboard()}
             >
-              <svg
-                viewBox="0 0 11 11"
-                width="10"
-                height="10"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1"
-              >
+              <svg viewBox="0 0 6 6" aria-hidden="true">
+                <path d="m1.2 1.2 3.6 3.6M4.8 1.2 1.2 4.8" />
+              </svg>
+            </button>
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              className="k-winbtn k-winbtn--min"
+              title={t("win.minimize")}
+              aria-label={t("win.minimize")}
+              onClick={() => window.kaonaElectron?.minimizeDashboard()}
+            >
+              <svg viewBox="0 0 11 11" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="1">
+                <path d="M0.5 5.5h10" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              className="k-winbtn k-winbtn--max"
+              title={t("win.maximize")}
+              aria-label={t("win.maximize")}
+              onClick={() => window.kaonaElectron?.maximizeDashboard()}
+            >
+              <svg viewBox="0 0 11 11" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="1">
+                <rect x="0.5" y="0.5" width="10" height="10" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              className="k-winbtn k-winbtn--close"
+              title={t("win.close")}
+              aria-label={t("win.close")}
+              onClick={() => window.kaonaElectron?.closeDashboard()}
+            >
+              <svg viewBox="0 0 11 11" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="1">
                 <path d="m0.5 0.5 10 10" />
                 <path d="m10.5 0.5-10 10" />
               </svg>
             </button>
-          </div>
-        </div>
+          </>
+        )}
       </div>
 
       {/* ─── LEFT SIDEBAR (.kaona__side) ─── */}
-      <aside className="kaona__side">
+      <aside className="kaona__side" ref={sideRef}>
         {/* Top-left: the Kaona Flow app icon + wordmark, as in Kaona Capture (no version clutter) */}
         <div className="brand app-drag-region" data-no-i18n="true">
           <img
@@ -3481,7 +3420,14 @@ export const Dashboard: React.FC = () => {
           title={
             engineState === "listening" && engineMode === "conference"
               ? t("conf.endHint")
-              : t("home.startDictation", { shortcut: shortcutLabel(settings.shortcut_ptt || "RightCtrl") })
+              : t("home.startDictation", { shortcut: shortcutLabel(settings.shortcut_ptt || shortcutDefault("shortcut_ptt")) })
+          }
+          aria-label={
+            engineState === "listening"
+              ? engineMode === "conference"
+                ? t("conf.end")
+                : t("home.stopDictation")
+              : t("home.startDictation", { shortcut: shortcutLabel(settings.shortcut_ptt || shortcutDefault("shortcut_ptt")) })
           }
           onClick={async () => {
             if (engineState === "listening" && engineMode === "conference") {
@@ -3502,11 +3448,11 @@ export const Dashboard: React.FC = () => {
             </>
           ) : (
             <>
-              <Mic className="h-4 w-4 text-[#c4a8ff]" />
+              <Mic className="h-4 w-4" />
               <span>{t("status.ready")}</span>
             </>
           )}
-          <kbd>{shortcutLabel(settings.shortcut_ptt || "RightCtrl")}</kbd>
+          <ShortcutKeys value={shortcutLabel(settings.shortcut_ptt || shortcutDefault("shortcut_ptt"))} />
         </button>
 
         {/* Global Cross-Device Vocal Memory Trigger (`Ctrl+K`) */}
@@ -3514,19 +3460,16 @@ export const Dashboard: React.FC = () => {
           type="button"
           onClick={() => setAskMemoryOpen(true)}
           title="Interroger toute votre Mémoire Vocale PC + Mobile (Ctrl+K)"
-          className={`app-no-drag mx-3 mb-2 px-3 py-2 rounded-xl border text-xs flex items-center justify-between gap-2 cursor-pointer transition ${
-            isDark
-              ? "bg-white/[0.03] hover:bg-white/[0.07] border-white/10 text-zinc-300"
-              : "bg-black/[0.03] hover:bg-black/[0.06] border-black/10 text-zinc-700"
-          }`}
+          aria-label="Ask Memory"
+          data-tour="ask-memory"
+          data-rail-tip={sideCollapsed ? "Ask Memory" : undefined}
+          className="side__ask app-no-drag"
         >
-          <span className="flex items-center gap-2 min-w-0">
-            <Search className="w-3.5 h-3.5 text-[#c4a8ff] shrink-0" />
-            <span className="truncate font-medium">Ask Memory</span>
+          <span>
+            <Search />
+            <span className="truncate">Ask Memory</span>
           </span>
-          <kbd className="px-1.5 py-0.5 rounded text-[10px] font-mono opacity-75 border border-current/20">
-            {IS_MAC ? "⌘K" : "Ctrl+K"}
-          </kbd>
+          <ShortcutKeys value={IS_MAC ? "⌘K" : "Ctrl+K"} />
         </button>
 
         {Boolean(settings.strict_local_only) && (
@@ -3537,10 +3480,12 @@ export const Dashboard: React.FC = () => {
               setSettingsSection("account");
             }}
             title="Mode 100 % Local Strict actif : zéro requête Cloud sortante"
-            className="app-no-drag mx-3 mb-2 px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/40 text-emerald-300 text-[11px] font-semibold flex items-center justify-between gap-2 cursor-pointer transition"
+            aria-label={t("nav.strictLocal")}
+            data-rail-tip={sideCollapsed ? t("nav.strictLocal") : undefined}
+            className="side__ask side__ask--local app-no-drag"
           >
-            <span className="flex items-center gap-1.5 min-w-0"><Lock className="w-3 h-3 shrink-0" /><span className="truncate">{t("nav.strictLocal")}</span></span>
-            <span className="text-[10px] font-mono opacity-80">Air-Gapped</span>
+            <span><Lock /><span className="truncate">{t("nav.strictLocal")}</span></span>
+            <small className="text-[10px] font-mono opacity-80">Air-Gapped</small>
           </button>
         )}
 
@@ -3562,20 +3507,7 @@ export const Dashboard: React.FC = () => {
               icon: Mic,
               badge: `${clonesList.length || 3}`,
             },
-            {
-              id: "prompt_architect",
-              label: t("nav.prompt_architect"),
-              icon: Sparkles,
-              badge: contextBasket.length > 0 ? `${contextBasket.length}` : undefined,
-            },
-            {
-              id: "email_reply",
-              label: t("nav.email_reply"),
-              icon: Mail,
-              badge: shortcutLabel(settings.shortcut_email_reply || "Alt+M"),
-            },
             { id: "conference", label: t("nav.conference"), icon: Users, badge: conferences.length || undefined },
-            { id: "subtitles", label: t("nav.subtitles"), icon: Film, badge: ".SRT" },
           ].map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -3584,12 +3516,18 @@ export const Dashboard: React.FC = () => {
                 key={item.id}
                 type="button"
                 onClick={() => setActiveTab(item.id as TabId)}
+                data-kaona-action={`nav:${item.id}`}
+                data-kaona-label={item.label}
                 data-kaona-survol=""
+                data-rail-tip={sideCollapsed ? item.label : undefined}
+                aria-label={sideCollapsed ? item.label : undefined}
+                aria-current={active ? "page" : undefined}
                 className={`nav__item ${active ? "is-active" : ""}`}
               >
                 <Icon className="nav__icon h-4 w-4 shrink-0" />
                 <span className="nav__label">{item.label}</span>
-                {item.badge !== undefined && <small>{item.badge}</small>}
+                {item.badge !== undefined &&
+                  ("keys" in item && item.keys ? <ShortcutKeys value={String(item.badge)} /> : <small>{item.badge}</small>)}
               </button>
             );
           })}
@@ -3612,7 +3550,12 @@ export const Dashboard: React.FC = () => {
                 key={item.id}
                 type="button"
                 onClick={() => setActiveTab(item.id as TabId)}
+                data-kaona-action={`nav:${item.id}`}
+                data-kaona-label={item.label}
                 data-kaona-survol=""
+                data-rail-tip={sideCollapsed ? item.label : undefined}
+                aria-label={sideCollapsed ? item.label : undefined}
+                aria-current={active ? "page" : undefined}
                 className={`nav__item ${active ? "is-active" : ""}`}
                 data-kaona-clip-target={item.id === "clipboard" ? "" : undefined}
               >
@@ -3628,19 +3571,45 @@ export const Dashboard: React.FC = () => {
           })}
         </nav>
 
-        {/* Sidebar Footer: Full-width Settings Button */}
+        {/* Sidebar footer: Settings, Report a bug, fold the sidebar (Ctrl B) */}
         <div className="side__foot app-no-drag">
           <button
             type="button"
             onClick={() => setActiveTab("settings")}
+            data-kaona-action="nav:settings"
+            data-kaona-label={t("nav.settings")}
             data-kaona-survol=""
-            className={`nav__item w-full ${activeTab === "settings" || activeTab === "audio" ? "is-active" : ""}`}
+            data-rail-tip={sideCollapsed ? t("nav.settings") : undefined}
+            aria-label={sideCollapsed ? t("nav.settings") : undefined}
+            className={`nav__item ${activeTab === "settings" || activeTab === "audio" ? "is-active" : ""}`}
           >
             <Settings className="nav__icon h-4 w-4 shrink-0" />
             <span className="nav__label">{t("nav.settings")}</span>
           </button>
+          <button
+            type="button"
+            className="side-iconbtn"
+            onClick={() => setBugModalOpen(true)}
+            title={sideCollapsed ? undefined : t("bug.btn")}
+            aria-label={t("bug.btn")}
+            data-rail-tip={sideCollapsed ? t("bug.btn") : undefined}
+          >
+            <Bug />
+          </button>
+          <button
+            type="button"
+            className="side-iconbtn side-fold"
+            onClick={toggleSideCollapsed}
+            title={sideCollapsed ? undefined : `${t("side.collapse")} (${IS_MAC ? "⌘B" : "Ctrl+B"})`}
+            aria-label={sideCollapsed ? t("side.expand") : t("side.collapse")}
+            aria-expanded={!sideCollapsed}
+            data-rail-tip={sideCollapsed ? `${t("side.expand")} (${IS_MAC ? "⌘B" : "Ctrl+B"})` : undefined}
+          >
+            <PanelLeft />
+          </button>
         </div>
       </aside>
+      <RailTooltip root={sideRef} enabled={sideCollapsed} />
 
       {/* Sidebar Resize Handle */}
       <div
@@ -3655,6 +3624,14 @@ export const Dashboard: React.FC = () => {
 
       {/* ─── MAIN WORKSPACE CONTENT (.kaona__main) ─── */}
       <main className="kaona__main space-y-6">
+          {sideCollapsed && (
+            <div className="brand brand--main app-drag-region" data-no-i18n="true">
+              <img src="./kaona-flow.png" alt="" className="brand__dot object-contain" />
+              <span className="brand__name">
+                Kaona <span className="brand__light">Flow</span>
+              </span>
+            </div>
+          )}
           {/* The local engine is installed only once the user asks for it */}
           <EngineSetupCard />
           {/* s7·d5 — Network offline / Wi-Fi restored banner */}
@@ -3706,9 +3683,9 @@ export const Dashboard: React.FC = () => {
                     });
                     loadAll();
                   }}
-                  className="px-3.5 py-1.5 rounded-full bg-emerald-400 hover:bg-emerald-300 text-[#0c0d10] text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition"
+                  className="k-liquid k-liquid--sm flex items-center gap-1.5 cursor-pointer transition k-liquid--accent"
                 >
-                  <Mic className="w-3.5 h-3.5" /> Activer le Mode Conférence
+                  <Mic className="w-3.5 h-3.5" /> <span className="k-lab">Activer le Mode Conférence</span>
                 </button>
                 <button
                   type="button"
@@ -3716,9 +3693,9 @@ export const Dashboard: React.FC = () => {
                     setDetectedCall(null);
                     await apiFetch("/api/conferences/dismiss-call-prompt", { method: "POST" });
                   }}
-                  className={`px-3 py-1.5 rounded-full text-xs cursor-pointer ${btnSecondary}`}
+                  className={`px-3 py-1.5 text-xs cursor-pointer ${btnSecondary}`}
                 >
-                  Ignorer
+                  <span className="k-lab">Ignorer</span>
                 </button>
               </div>
             </div>
@@ -3739,9 +3716,9 @@ export const Dashboard: React.FC = () => {
                     await apiFetch("/api/recovery", { method: "DELETE" });
                     setRecoverableList([]);
                   }}
-                  className="px-2.5 py-1 rounded-lg bg-white/8 hover:bg-white/15 border border-white/10 text-[11px] text-[#deddd7] hover:text-white cursor-pointer transition"
+                  className="k-liquid k-liquid--sm cursor-pointer transition"
                 >
-                  {t("home.clearAll")}
+                  <span className="k-lab">{t("home.clearAll")}</span>
                 </button>
               </div>
               <div className="space-y-2">
@@ -3794,10 +3771,10 @@ export const Dashboard: React.FC = () => {
                           }
                         }}
                         disabled={retrievingId === rec.id}
-                        className="px-3.5 py-1.5 rounded-xl bg-[#efefc9] hover:bg-white text-[#141413] font-semibold flex items-center gap-1.5 cursor-pointer transition"
+                        className="k-liquid k-liquid--sm flex items-center gap-1.5 cursor-pointer transition k-liquid--accent"
                       >
                         <RefreshCw className={`w-3.5 h-3.5 ${retrievingId === rec.id ? "animate-spin" : ""}`} />
-                        <span>
+                        <span className="k-lab">
                           {retrievingId === rec.id ? t("home.recovering") : t("home.recoverAndCopy")}
                         </span>
                       </button>
@@ -3807,7 +3784,7 @@ export const Dashboard: React.FC = () => {
                           await refreshHistory();
                         }}
                         title={t("home.delete")}
-                        className="p-1.5 rounded-lg text-[#9d9c98] hover:text-white hover:bg-white/10 cursor-pointer"
+                        className="k-aura k-aura--sm k-aura--icon k-aura--ghost cursor-pointer"
                       >
                         <X className="w-4 h-4" />
                       </button>
@@ -3843,7 +3820,7 @@ export const Dashboard: React.FC = () => {
                     onClick={handleInstallUpdateNow}
                     className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${btnSecondary}`}
                   >
-                    {t("updates.installNow")}
+                    <span className="k-lab">{t("updates.installNow")}</span>
                   </button>
                   <button
                     type="button"
@@ -3909,7 +3886,7 @@ export const Dashboard: React.FC = () => {
                     }}
                     className={`px-3 py-1 rounded-lg text-xs font-medium cursor-pointer ${btnSecondary}`}
                   >
-                    Annuler
+                    <span className="k-lab">Annuler</span>
                   </button>
                 ) : (
                   <button
@@ -3927,7 +3904,7 @@ export const Dashboard: React.FC = () => {
                     }}
                     className={`px-3 py-1 rounded-lg text-xs font-medium cursor-pointer ${btnPrimary}`}
                   >
-                    Ajouter au dictionnaire
+                    <span className="k-lab">Ajouter au dictionnaire</span>
                   </button>
                 )}
                 <button
@@ -3952,16 +3929,16 @@ export const Dashboard: React.FC = () => {
                     {t("home.title")}
                   </h1>
                   <p className={`text-xs mt-0.5 ${textSecondary}`}>
-                    {t("home.subtitle", { shortcut: shortcutLabel(settings.shortcut_ptt || "RightCtrl") })}
+                    {t("home.subtitle", { shortcut: shortcutLabel(settings.shortcut_ptt || shortcutDefault("shortcut_ptt")) })}
                   </p>
                 </div>
 
                 <div className="flex items-center gap-2 flex-wrap">
-                  <div className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-medium ${bgCard}`}>
+                  <div className="k-note">
                     <Flame className="w-3.5 h-3.5 text-[#f57c00]" />
                     <span>{stats?.avg_wpm || 150} WPM</span>
                   </div>
-                  <div className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-medium ${bgCard}`}>
+                  <div className="k-note">
                     <Sparkles className="w-3.5 h-3.5 text-[#68bdb0]" />
                     <span>
                       {(stats?.total_words || 0).toLocaleString(lang)} {t("home.words")}
@@ -3976,7 +3953,7 @@ export const Dashboard: React.FC = () => {
                   <div className="flex items-center gap-2">
                     <span className={`text-xs font-semibold ${textPrimary}`}>{t("home.sandboxTitle")}</span>
                     <span className={`text-[11px] ${textMuted}`}>
-                      • {shortcutLabel(settings.shortcut_ptt || "RightCtrl")}
+                      • {shortcutLabel(settings.shortcut_ptt || shortcutDefault("shortcut_ptt"))}
                     </span>
                   </div>
 
@@ -3991,7 +3968,7 @@ export const Dashboard: React.FC = () => {
                               transform: `scaleY(${Math.max(0.24, Math.min(1, b)).toFixed(3)})`,
                               animationDelay: `${i * 18}ms`,
                             }}
-                            className="kf-wave-bar w-1 rounded-full bg-[#c4a8ff]"
+                            className="kf-wave-bar w-1 rounded-full bg-(--kg-tint)"
                           />
                         ))}
                       </div>
@@ -4015,7 +3992,7 @@ export const Dashboard: React.FC = () => {
                           ) : (
                             <Copy className="w-3 h-3" />
                           )}
-                          <KaonaSwapText text={copiedId === "__sandbox__" ? t("home.copied") : t("home.copy")} />
+                          <KaonaSwapText className="k-lab" text={copiedId === "__sandbox__" ? t("home.copied") : t("home.copy")} />
                         </button>
                         <button
                           type="button"
@@ -4025,7 +4002,7 @@ export const Dashboard: React.FC = () => {
                           }}
                           className={`px-2.5 py-1.5 rounded-xl text-[11px] cursor-pointer ${btnSecondary}`}
                         >
-                          {t("home.clear")}
+                          <span className="k-lab">{t("home.clear")}</span>
                         </button>
                       </>
                     )}
@@ -4040,22 +4017,15 @@ export const Dashboard: React.FC = () => {
                           await apiFetch("/api/dictation/toggle-handsfree", { method: "POST" });
                         }
                       }}
-                      className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-2 cursor-pointer transition ${
-                        engineState === "listening"
-                          ? "kf-rec-live bg-red-500/20 hover:bg-red-500/30 text-red-200 border border-red-400/40"
-                          : btnPrimary
-                      }`}
+                      className="k-liquid k-liquid--round cursor-pointer"
+                      aria-pressed={engineState === "listening"}
+                      aria-label={engineState === "listening" ? t("home.stopDictation") : t("home.startDictation", { shortcut: shortcutLabel(settings.shortcut_ptt || shortcutDefault("shortcut_ptt")) })}
+                      title={engineState === "listening" ? t("home.stopDictation") : t("home.startDictation", { shortcut: shortcutLabel(settings.shortcut_ptt || shortcutDefault("shortcut_ptt")) })}
                     >
                       {engineState === "listening" ? (
-                        <>
-                          <Square className="w-3.5 h-3.5 fill-current text-red-300" />
-                          <span>{t("home.stopDictation")}</span>
-                        </>
+                        <Square className="fill-current" />
                       ) : (
-                        <>
-                          <Mic className="w-3.5 h-3.5" />
-                          <span>{t("status.ready")}</span>
-                        </>
+                        <Mic />
                       )}
                     </button>
                   </div>
@@ -4073,7 +4043,7 @@ export const Dashboard: React.FC = () => {
 
               {/* Search Bar */}
               <div className="flex items-center justify-between gap-4 pt-1">
-                <div className={`text-xs font-semibold uppercase tracking-wider ${textSecondary}`}>
+                <div className={`text-[14px] font-semibold ${textPrimary}`}>
                   {t("nav.home")} ({history.length})
                 </div>
                 <div className="relative w-72">
@@ -4092,13 +4062,13 @@ export const Dashboard: React.FC = () => {
               {groupedHistory.length === 0 ? (
                 <div className={`p-12 rounded-2xl border text-center text-xs space-y-1 ${bgCard} ${textSecondary}`}>
                   <div className={`font-medium ${textPrimary}`}>{t("home.emptyTitle")}</div>
-                  <div>{t("home.emptyHint", { shortcut: shortcutLabel(settings.shortcut_ptt || "RightCtrl") })}</div>
+                  <div>{t("home.emptyHint", { shortcut: shortcutLabel(settings.shortcut_ptt || shortcutDefault("shortcut_ptt")) })}</div>
                 </div>
               ) : (
                 <div ref={historyListRef} className="space-y-5">
                   {groupedHistory.map((group) => (
                     <div key={group.label} className="space-y-2">
-                      <div className={`text-[11px] font-semibold tracking-wider uppercase px-1 ${textMuted}`}>
+                      <div className={`text-[11.5px] font-medium px-1 ${textMuted}`}>
                         {group.label}
                       </div>
                       <div
@@ -4119,7 +4089,17 @@ export const Dashboard: React.FC = () => {
                               key={item.id}
                               data-kcascade-key={item.id}
                               data-kaona-survol=""
-                              className={`px-5 py-3.5 transition group space-y-2 ${bgHoverRow}`}
+                              tabIndex={0}
+                              onClick={() => setSelectedHistoryId(item.id)}
+                              onKeyDown={(e) => {
+                                if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+                                  e.preventDefault();
+                                  setSelectedHistoryId(item.id);
+                                }
+                              }}
+                              className={`k-row px-5 py-3.5 transition group space-y-2 ${bgHoverRow}${
+                                inspEntry?.id === item.id ? " is-selected" : ""
+                              }`}
                             >
                               <div className="flex items-start gap-4">
                                 {/* Left Time Column */}
@@ -4152,13 +4132,13 @@ export const Dashboard: React.FC = () => {
                                             }}
                                             className={`px-2.5 py-1 rounded-lg cursor-pointer ${btnSecondary}`}
                                           >
-                                            Annuler
+                                            <span className="k-lab">Annuler</span>
                                           </button>
                                           <button
                                             onClick={() => handleSaveHistoryEdit(item.id)}
                                             className={`px-3 py-1 rounded-lg font-semibold cursor-pointer ${btnPrimary}`}
                                           >
-                                            Enregistrer & Copier
+                                            <span className="k-lab">Enregistrer & Copier</span>
                                           </button>
                                         </div>
                                       </div>
@@ -4199,79 +4179,32 @@ export const Dashboard: React.FC = () => {
                                   )}
                                 </div>
 
-                                {/* Right Actions: Copy visible, secondary tools revealed on hover */}
-                                <div className="flex items-center gap-1 shrink-0">
-                                  <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
-                                    <button
-                                      onClick={() => {
-                                        const txt = item.polished_text || item.raw_text || "";
-                                        setPaRawInput(txt);
-                                        setActiveTab("prompt_architect");
-                                        transformInPromptArchitect(txt);
-                                      }}
-                                      className={`px-2 py-1 rounded-lg text-[11px] flex items-center gap-1 cursor-pointer ${btnSecondary}`}
-                                      title="Ouvrir dans Prompt Architect"
-                                    >
-                                      <Sparkles className="w-3 h-3 text-[#c4a8ff]" /> Architect
-                                    </button>
-                                    <button
-                                      onClick={() => {
-                                        if (editingHistoryId === item.id) {
-                                          setEditingHistoryId(null);
-                                          setEditingHistoryText("");
-                                        } else {
-                                          setEditingHistoryId(item.id);
-                                          setEditingHistoryText(item.polished_text);
-                                        }
-                                      }}
-                                      className={`px-2 py-1 rounded-lg text-[11px] cursor-pointer ${btnSecondary}`}
-                                      title="Modifier le texte"
-                                    >
-                                      {editingHistoryId === item.id ? "Fermer" : "Éditer"}
-                                    </button>
-                                    <button
-                                      onClick={() =>
-                                        setShowRawMap((prev) => ({
-                                          ...prev,
-                                          [item.id]: !prev[item.id],
-                                        }))
-                                      }
-                                      className={`px-2 py-1 rounded-lg text-[11px] cursor-pointer ${btnSecondary}`}
-                                      title="Écouter l'audio et voir la transcription brute"
-                                    >
-                                      {showRaw ? "Masquer" : "Audio"}
-                                    </button>
-                                    <button
-                                      onClick={() => handleRetry(item.id)}
-                                      disabled={retryingId === item.id}
-                                      className={`p-1.5 rounded-lg cursor-pointer disabled:opacity-50 ${btnSecondary}`}
-                                      title="Relancer la transcription"
-                                    >
-                                      <RotateCcw
-                                        className={`w-3.5 h-3.5 ${
-                                          retryingId === item.id ? "animate-spin" : ""
-                                        }`}
-                                      />
-                                    </button>
-                                    <button
-                                      onClick={(e) => handleDeleteHistory(item.id, e.currentTarget)}
-                                      className={`p-1.5 rounded-lg hover:bg-[#c62828]/20 hover:text-[#ef5350] cursor-pointer ${textMuted}`}
-                                      title="Supprimer"
-                                    >
-                                      <Trash2 className="w-3.5 h-3.5" />
-                                    </button>
-                                  </div>
-
+                                {/* Row actions: copy and rephrase; the other tools are in the details island */}
+                                <div className="flex items-center gap-0.5 shrink-0">
                                   <button
-                                    onClick={(e) => handleCopy(item, e.currentTarget)}
-                                    className={`px-2.5 py-1 rounded-lg text-[11px] flex items-center gap-1 cursor-pointer ${btnSecondary}`}
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleCopy(item, e.currentTarget);
+                                    }}
+                                    className={`k-aura k-aura--sm k-aura--icon k-aura--ghost ${textMuted}`}
+                                    title={copiedId === item.id ? t("home.copied") : t("home.copy")}
+                                    aria-label={t("home.copy")}
                                   >
-                                    {copiedId === item.id ? (
-                                      <KaonaCheck className="w-3 h-3 text-[#68bdb0]" />
-                                    ) : (
-                                      <Copy className="w-3 h-3" />
-                                    )}
-                                    <KaonaSwapText text={copiedId === item.id ? t("home.copied") : t("home.copy")} />
+                                    {copiedId === item.id ? <KaonaCheck className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleRetry(item.id);
+                                    }}
+                                    disabled={retryingId === item.id}
+                                    className={`k-aura k-aura--sm k-aura--icon k-aura--ghost ${textMuted}`}
+                                    title={t("home.rephrase")}
+                                    aria-label={t("home.rephrase")}
+                                  >
+                                    <RotateCcw className={`w-4 h-4 ${retryingId === item.id ? "animate-spin" : ""}`} />
                                   </button>
                                 </div>
                               </div>
@@ -4304,7 +4237,7 @@ export const Dashboard: React.FC = () => {
                           {t("vc.title")}
                         </h2>
                         {vcClaudeCliInstalled && (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/20 border border-emerald-400/40 text-emerald-300">
+                          <span className="k-state k-state--ok">
                             Claude Max
                           </span>
                         )}
@@ -4326,21 +4259,17 @@ export const Dashboard: React.FC = () => {
                           vcPendingTranscriptRef.current = "";
                         }
                       }}
-                      className={`px-3.5 py-2 rounded-full text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition border ${
-                        vcPrivacyMode
-                          ? "bg-purple-500/25 border-purple-400/70 text-purple-200 shadow-[0_0_18px_rgba(168,85,247,0.3)]"
-                          : btnSecondary
-                      }`}
+                      className="k-liquid k-liquid--sm flex items-center gap-1.5 cursor-pointer" aria-pressed={vcPrivacyMode}
                       title="Active une session vocale 100 % éphémère : aucun historique stocké dans Kaona Flow, aucun fichier audio écrit sur le disque, aucune trace dans SQLite."
                     >
                       <Lock className="w-3.5 h-3.5" />
-                      {vcPrivacyMode ? "Mode Privacy Zéro-Trace : ACTIF" : "Mode Privacy (Zéro Historique)"}
+                      <span className="k-lab">{vcPrivacyMode ? "Mode Privacy Zéro-Trace : ACTIF" : "Mode Privacy (Zéro Historique)"}</span>
                     </button>
 
                     {vcPrivacyMode && (
                       <label
                         title="Si coché, aucune clé API cloud (Gemini / xAI) n'est sollicitée : le LLM tourne 100 % sur ton GPU en local (Qwen 3 14B) et la voix n'utilise aucune clé API."
-                        className="px-3 py-1.5 rounded-full text-[11px] font-medium bg-purple-950/60 border border-purple-400/40 text-purple-200 flex items-center gap-1.5 cursor-pointer select-none"
+                        className="k-liquid k-liquid--sm flex items-center gap-1.5 cursor-pointer"
                       >
                         <input
                           type="checkbox"
@@ -4356,10 +4285,10 @@ export const Dashboard: React.FC = () => {
                       <button
                         type="button"
                         onClick={stopVcAudio}
-                        className="px-3.5 py-2 rounded-full text-xs font-semibold bg-amber-500/20 border border-amber-400/45 text-amber-200 hover:bg-amber-500/30 flex items-center gap-1.5 cursor-pointer transition"
+                        className="k-liquid k-liquid--sm flex items-center gap-1.5 cursor-pointer transition k-liquid--accent"
                       >
                         <Square className="w-3.5 h-3.5" />
-                        Couper la voix
+                        <span className="k-lab">Couper la voix</span>
                       </button>
                     )}
                     {vcMessages.length > 0 && (
@@ -4370,10 +4299,10 @@ export const Dashboard: React.FC = () => {
                           await apiFetch("/api/voice-companion/clear", { method: "POST" });
                           setVcMessages([]);
                         }}
-                        className={`px-3.5 py-2 rounded-full text-xs font-medium flex items-center gap-1.5 cursor-pointer transition ${btnSecondary}`}
+                        className={`px-3.5 py-2 text-xs font-medium flex items-center gap-1.5 cursor-pointer transition ${btnSecondary}`}
                       >
                         <Trash2 className="w-3.5 h-3.5" />
-                        Nouvelle conversation
+                        <span className="k-lab">Nouvelle conversation</span>
                       </button>
                     )}
                   </div>
@@ -4505,9 +4434,9 @@ export const Dashboard: React.FC = () => {
                             }
                           } catch {}
                         }}
-                        className="text-[10.5px] text-[#9fd9cf] hover:underline cursor-pointer shrink-0"
+                        className="k-aura k-aura--sm k-aura--ghost cursor-pointer shrink-0"
                       >
-                        <InlineIcon icon={Volume2} size={12} />Tester cette voix
+                        <InlineIcon icon={Volume2} size={12} /><span className="k-lab">Tester cette voix</span>
                       </button>
                     </div>
 
@@ -4642,47 +4571,22 @@ export const Dashboard: React.FC = () => {
                             <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-50 rounded-2xl bg-[#14151a] border border-white/20 shadow-[0_20px_55px_rgba(0,0,0,0.85)] p-2 max-h-96 overflow-y-auto space-y-1.5">
                               {/* Filter bar inside dropdown: 1. Féminines, 2. Masculines, 3. Toutes */}
                               <div className="flex items-center justify-between gap-1.5 pb-1.5 mb-1 border-b border-white/10 sticky top-0 bg-[#14151a] z-10">
-                                <div className="flex items-center gap-1 flex-wrap">
-                                  <button
-                                    type="button"
-                                    onClick={() => setVcVoiceFilterGender("female")}
-                                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer transition ${
-                                      vcVoiceFilterGender === "female"
-                                        ? "bg-white/15 text-white border border-white/25"
-                                        : "text-white/60 hover:text-white"
-                                    }`}
-                                  >
-                                    Féminines ({femaleVoices.length})
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setVcVoiceFilterGender("male")}
-                                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer transition ${
-                                      vcVoiceFilterGender === "male"
-                                        ? "bg-white/15 text-white border border-white/25"
-                                        : "text-white/60 hover:text-white"
-                                    }`}
-                                  >
-                                    Masculines ({maleVoices.length})
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setVcVoiceFilterGender("all")}
-                                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer transition ${
-                                      vcVoiceFilterGender === "all"
-                                        ? "bg-white/15 text-white border border-white/25"
-                                        : "text-white/60 hover:text-white"
-                                    }`}
-                                  >
-                                    Toutes ({allVoices.length})
-                                  </button>
-                                </div>
+                                <Segmented<"female" | "male" | "all">
+                                  value={vcVoiceFilterGender}
+                                  onChange={setVcVoiceFilterGender}
+                                  ariaLabel="Voix"
+                                  options={[
+                                    { id: "female", label: `Féminines (${femaleVoices.length})` },
+                                    { id: "male", label: `Masculines (${maleVoices.length})` },
+                                    { id: "all", label: `Toutes (${allVoices.length})` },
+                                  ]}
+                                />
                                 <button
                                   type="button"
                                   onClick={() => setVcVoiceMenuOpen(false)}
-                                  className="px-2 py-1 rounded-lg text-[10.5px] text-white/60 hover:text-white hover:bg-white/10 cursor-pointer"
+                                  className="k-liquid k-liquid--sm cursor-pointer"
                                 >
-                                  Fermer ✕
+                                  <span className="k-lab">Fermer ✕</span>
                                 </button>
                               </div>
 
@@ -4740,9 +4644,9 @@ export const Dashboard: React.FC = () => {
                                           }
                                         } catch {}
                                       }}
-                                      className="px-2 py-1 rounded-lg text-[10.5px] font-medium bg-white/10 hover:bg-white/20 text-[#9fd9cf] shrink-0 cursor-pointer"
+                                      className="k-liquid k-liquid--sm shrink-0 cursor-pointer"
                                     >
-                                      <InlineIcon icon={Volume2} size={12} />Écouter
+                                      <InlineIcon icon={Volume2} size={12} /><span className="k-lab">Écouter</span>
                                     </button>
                                   </div>
                                 );
@@ -4790,43 +4694,25 @@ export const Dashboard: React.FC = () => {
                 <div className="p-3.5 rounded-2xl border border-[#68bdb0]/35 bg-[#68bdb0]/[0.07] space-y-2.5">
                   <div className="flex items-center justify-between gap-3 flex-wrap">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-[#68bdb0]/25 text-[#9fd9cf] border border-[#68bdb0]/45">
+                      <span className="k-state">
                         9 Voix Officielles Antigravity 2.0 • WebSocket 24 kHz
                       </span>
                       <span className={`text-xs ${textSecondary}`}>
                         Compatibles en WebSocket direct avec <strong>Gemini 4 Argon (Extended Thinking)</strong> et <strong>Antigravity Live (~350 ms)</strong> :
                       </span>
                     </div>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          vcSelectedBrainRef.current = "gemini_argon";
-                          setVcSelectedBrain("gemini_argon");
-                        }}
-                        className={`px-2.5 py-1 rounded-lg text-[10.5px] font-semibold cursor-pointer transition ${
-                          vcSelectedBrain === "gemini_argon"
-                            ? "bg-amber-400/25 border border-amber-300/60 text-amber-200"
-                            : "bg-white/[0.06] hover:bg-white/[0.12] text-white/75 border border-white/10"
-                        }`}
-                      >
-                        <InlineIcon icon={Brain} size={12} />Cerveau : Gemini 4 Argon (WS)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          vcSelectedBrainRef.current = "antigravity_live";
-                          setVcSelectedBrain("antigravity_live");
-                        }}
-                        className={`px-2.5 py-1 rounded-lg text-[10.5px] font-semibold cursor-pointer transition ${
-                          vcSelectedBrain === "antigravity_live"
-                            ? "bg-[#68bdb0]/30 border border-[#68bdb0]/60 text-[#9fd9cf]"
-                            : "bg-white/[0.06] hover:bg-white/[0.12] text-white/75 border border-white/10"
-                        }`}
-                      >
-                        Cerveau : Antigravity Live (~350 ms)
-                      </button>
-                    </div>
+                    <Segmented<string>
+                      ariaLabel="Cerveau"
+                      value={vcSelectedBrain}
+                      options={[
+                        { id: "gemini_argon", label: "Gemini 4 Argon (WS)", icon: <InlineIcon icon={Brain} size={12} /> },
+                        { id: "antigravity_live", label: "Antigravity Live (~350 ms)" },
+                      ]}
+                      onChange={(id) => {
+                        vcSelectedBrainRef.current = id as typeof vcSelectedBrain;
+                        setVcSelectedBrain(id as typeof vcSelectedBrain);
+                      }}
+                    />
                   </div>
                   <div className="flex items-center gap-1.5 flex-wrap">
                     {[
@@ -4857,13 +4743,9 @@ export const Dashboard: React.FC = () => {
                             setVcSelectedVoice(preset.voice);
                             setVcCallSilenceMs(360);
                           }}
-                          className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold cursor-pointer transition ${
-                            active
-                              ? "bg-[#68bdb0] text-[#0c0d10] shadow-[0_4px_14px_rgba(104,189,176,0.35)]"
-                              : "bg-white/[0.06] hover:bg-white/[0.12] text-white/85 border border-white/10"
-                          }`}
+                          className="k-liquid k-liquid--sm cursor-pointer transition" aria-pressed={active}
                         >
-                          {preset.label}
+                          <span className="k-lab">{preset.label}</span>
                         </button>
                       );
                     })}
@@ -4894,13 +4776,9 @@ export const Dashboard: React.FC = () => {
                             setVcSelectedPersona(p.id);
                             vcSelectedPersonaRef.current = p.id;
                           }}
-                          className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold transition-all cursor-pointer flex items-center gap-1.5 ${
-                            active
-                              ? "bg-[#9fd9cf]/20 text-[#9fd9cf] border border-[#9fd9cf]/50 shadow-sm"
-                              : "bg-white/5 text-white/65 border border-white/10 hover:text-white hover:bg-white/10"
-                          }`}
+                          className="k-liquid k-liquid--sm cursor-pointer flex items-center gap-1.5" aria-pressed={active}
                         >
-                          <span><InlineIcon icon={p.icon} size={12} />{p.label}</span>
+                          <InlineIcon icon={p.icon} size={12} /><span className="k-lab">{p.label}</span>
                         </button>
                       );
                     })}
@@ -4913,7 +4791,9 @@ export const Dashboard: React.FC = () => {
                 <div
                   className={`p-4 rounded-2xl border transition-all space-y-3.5 ${
                     vcRoundtableMode
-                      ? "bg-gradient-to-r from-[#1a2826]/90 via-[#1f1e2e]/90 to-[#271d30]/90 border-[#9fd9cf]/50 shadow-[0_8px_30px_rgba(159,217,207,0.12)]"
+                      ? isDark
+                        ? "bg-gradient-to-r from-[#1a2826]/90 via-[#1f1e2e]/90 to-[#271d30]/90 border-[#9fd9cf]/50 shadow-[0_8px_30px_rgba(159,217,207,0.12)]"
+                        : "bg-[#9fd9cf]/15 border-[#115e59]/40 shadow-[0_8px_30px_rgba(17,94,89,0.10)]"
                       : bgSubtle
                   }`}
                 >
@@ -4926,17 +4806,11 @@ export const Dashboard: React.FC = () => {
                           setVcRoundtableMode(next);
                           vcRoundtableModeRef.current = next;
                         }}
-                        className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition-all cursor-pointer border ${
-                          vcRoundtableMode
-                            ? "bg-[#9fd9cf] text-[#0c0d10] border-[#9fd9cf] shadow-md"
-                            : "bg-white/8 text-white/85 border-white/15 hover:bg-white/15"
-                        }`}
+                        className="k-liquid k-liquid--sm flex items-center gap-2 cursor-pointer" aria-pressed={vcRoundtableMode}
                       >
-                        <span><InlineIcon icon={Shuffle} />Mode Table Ronde : Débat Contradictoire à 2 Voix</span>
+                        <InlineIcon icon={Shuffle} /><span className="k-lab">Mode Table Ronde : Débat Contradictoire à 2 Voix</span>
                         <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                            vcRoundtableMode ? "bg-black/20 text-[#0c0d10]" : "bg-[#9fd9cf]/20 text-[#9fd9cf]"
-                          }`}
+                          className="k-note"
                         >
                           {vcRoundtableMode ? "ACTIF (2 Voix)" : "Activer"}
                         </span>
@@ -4964,17 +4838,17 @@ export const Dashboard: React.FC = () => {
                             setVcRoundtableVoiceB(tmpVoice);
                             vcRoundtableVoiceBRef.current = tmpVoice;
                           }}
-                          className="px-2.5 py-1.5 rounded-xl text-[11px] font-semibold bg-white/10 hover:bg-white/15 text-white border border-white/15 cursor-pointer transition"
+                          className="k-liquid k-liquid--sm cursor-pointer transition"
                           title="Inverser l'ordre de prise de parole entre l'Intervenant A et l'Intervenant B"
                         >
-                          Inverser A ⇄ B
+                          <span className="k-lab">Inverser A ⇄ B</span>
                         </button>
                         <button
                           type="button"
                           onClick={() => setActiveTab("voice_clone")}
-                          className="px-2.5 py-1.5 rounded-xl text-[11px] font-semibold bg-[#9fd9cf]/15 hover:bg-[#9fd9cf]/25 text-[#9fd9cf] border border-[#9fd9cf]/35 cursor-pointer transition"
+                          className="k-liquid k-liquid--sm cursor-pointer transition k-liquid--accent"
                         >
-                          <InlineIcon icon={Dna} size={12} />Cloner une voix GPU
+                          <InlineIcon icon={Dna} size={12} /><span className="k-lab">Cloner une voix GPU</span>
                         </button>
                       </div>
                     )}
@@ -4985,36 +4859,19 @@ export const Dashboard: React.FC = () => {
                       {/* Style de débat contradictoire */}
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className={`text-[11px] font-semibold ${textSecondary}`}>Dynamique du débat :</span>
-                        {[
-                          {
-                            id: "clash_constructif",
-                            label: "Thèse vs Antithèse (Débat Contradictoire)",
-                          },
-                          {
-                            id: "architect_redteam",
-                            label: "Vision Produit (A) vs Crash-Test Red-Team (B)",
-                          },
-                          {
-                            id: "brainstorm_duet",
-                            label: "Ping-Pong Créatif & Surenchère d'Idées",
-                          },
-                        ].map((st) => (
-                          <button
-                            key={st.id}
-                            type="button"
-                            onClick={() => {
-                              setVcRoundtableStyle(st.id);
-                              vcRoundtableStyleRef.current = st.id;
-                            }}
-                            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer border transition ${
-                              vcRoundtableStyle === st.id
-                                ? "bg-[#efefc9]/20 text-[#efefc9] border-[#efefc9]/50"
-                                : "bg-white/5 text-white/65 border-white/10 hover:text-white"
-                            }`}
-                          >
-                            {st.label}
-                          </button>
-                        ))}
+                        <Segmented<string>
+                          ariaLabel="Style du débat"
+                          value={vcRoundtableStyle}
+                          options={[
+                            { id: "clash_constructif", label: "Thèse vs Antithèse", title: "Thèse vs Antithèse (Débat Contradictoire)" },
+                            { id: "architect_redteam", label: "Vision vs Red-Team", title: "Vision Produit (A) vs Crash-Test Red-Team (B)" },
+                            { id: "brainstorm_duet", label: "Ping-Pong créatif", title: "Ping-Pong Créatif & Surenchère d'Idées" },
+                          ]}
+                          onChange={(id) => {
+                            setVcRoundtableStyle(id as typeof vcRoundtableStyle);
+                            vcRoundtableStyleRef.current = id as typeof vcRoundtableStyle;
+                          }}
+                        />
                       </div>
 
                       {/* 2-Column Panelists Configuration (Intervenant A vs Intervenant B — Féminines en 1re option, Masculines en 2e option) */}
@@ -5067,9 +4924,9 @@ export const Dashboard: React.FC = () => {
                                       playVcAudioBase64("rt_preview_a", res.audio_mp3_base64, res.audio_mime, undefined, true);
                                     }
                                   }}
-                                  className="px-2 py-0.5 rounded-lg text-[10.5px] font-semibold bg-[#9fd9cf]/20 hover:bg-[#9fd9cf]/30 text-[#9fd9cf] cursor-pointer"
+                                  className="k-liquid k-liquid--sm cursor-pointer k-liquid--accent"
                                 >
-                                  <InlineIcon icon={Volume2} size={12} />Tester Voix A
+                                  <InlineIcon icon={Volume2} size={12} /><span className="k-lab">Tester Voix A</span>
                                 </button>
                               </div>
                               <div className="space-y-1.5">
@@ -5150,9 +5007,9 @@ export const Dashboard: React.FC = () => {
                                       playVcAudioBase64("rt_preview_b", res.audio_mp3_base64, res.audio_mime, undefined, true);
                                     }
                                   }}
-                                  className="px-2 py-0.5 rounded-lg text-[10.5px] font-semibold bg-[#efefc9]/20 hover:bg-[#efefc9]/30 text-[#efefc9] cursor-pointer"
+                                  className="k-liquid k-liquid--sm cursor-pointer k-liquid--accent"
                                 >
-                                  <InlineIcon icon={Volume2} size={12} />Tester Voix B
+                                  <InlineIcon icon={Volume2} size={12} /><span className="k-lab">Tester Voix B</span>
                                 </button>
                               </div>
                               <div className="space-y-1.5">
@@ -5291,13 +5148,7 @@ export const Dashboard: React.FC = () => {
                             <span>Seuil d'entrée micro (porte de bruit min. & plafond anti-coupure max.)</span>
                           </span>
                           <span
-                            className={`px-2 py-0.5 rounded-full text-[10.5px] font-mono font-semibold border ${
-                              isBargePeak
-                                ? "bg-[#c4a8ff]/20 text-[#e5d8ff] border-[#c4a8ff]/45"
-                                : isActiveVoice
-                                ? "bg-emerald-500/20 text-emerald-300 border-emerald-400/45"
-                                : "bg-amber-500/15 text-amber-200 border-amber-400/35"
-                            }`}
+                            className="k-state k-state--ok"
                           >
                             <InlineIcon icon={isBargePeak ? Volume2 : isActiveVoice ? Mic : VolumeX} size={12} />
                             {isBargePeak
@@ -5326,7 +5177,7 @@ export const Dashboard: React.FC = () => {
                             className={`px-2.5 py-1 rounded-lg text-[10.5px] font-semibold cursor-pointer transition ${btnSecondary}`}
                             title="Mesure le bruit ambiant actuel de ta pièce et place automatiquement le Seuil Min juste au-dessus"
                           >
-                            <InlineIcon icon={Wand2} size={12} />Calibrer sur mon bruit ambiant ({livePct}%)
+                            <InlineIcon icon={Wand2} size={12} /><span className="k-lab">Calibrer sur mon bruit ambiant ({livePct}%)</span>
                           </button>
                           <button
                             type="button"
@@ -5338,9 +5189,9 @@ export const Dashboard: React.FC = () => {
                               localStorage.setItem("kaona_vc_input_min", "0.24");
                               localStorage.setItem("kaona_vc_input_max", "0.68");
                             }}
-                            className={`px-2 py-1 rounded-lg text-[10.5px] cursor-pointer transition ${textMuted} hover:text-white`}
+                            className={`k-liquid k-liquid--sm cursor-pointer transition ${textMuted}`}
                           >
-                            Réinitialiser (24% / 68%)
+                            <span className="k-lab">Réinitialiser (24% / 68%)</span>
                           </button>
                         </div>
                       </div>
@@ -5357,7 +5208,7 @@ export const Dashboard: React.FC = () => {
                           style={{ left: `${minPct}%`, width: `${Math.max(0, maxPct - minPct)}%` }}
                         />
                         <div
-                          className="absolute inset-y-0 right-0 bg-[#c4a8ff]/15"
+                          className="absolute inset-y-0 right-0 bg-(--kg-tint)/15"
                           style={{ left: `${maxPct}%` }}
                         />
 
@@ -5365,7 +5216,7 @@ export const Dashboard: React.FC = () => {
                         <div
                           className={`h-full transition-all duration-75 rounded-full ${
                             isBargePeak
-                              ? "bg-gradient-to-r from-emerald-400 via-[#68bdb0] to-[#c4a8ff]"
+                              ? "bg-gradient-to-r from-emerald-400 via-[#68bdb0] to-(--kg-tint)"
                               : isActiveVoice
                               ? "bg-gradient-to-r from-emerald-500 to-[#68bdb0]"
                               : "bg-amber-400/55"
@@ -5382,7 +5233,7 @@ export const Dashboard: React.FC = () => {
 
                         {/* Max Threshold Marker Line (Anti-Coupure IA) */}
                         <div
-                          className="absolute inset-y-0 w-0.5 bg-[#c4a8ff] shadow-[0_0_6px_rgba(196,168,255,0.95)] z-10"
+                          className="absolute inset-y-0 w-0.5 bg-(--kg-tint) shadow-[0_0_6px_rgba(196,168,255,0.95)] z-10"
                           style={{ left: `${maxPct}%` }}
                           title={`Seuil Max (Anti-Coupure IA) : ${maxPct}%`}
                         />
@@ -5422,7 +5273,7 @@ export const Dashboard: React.FC = () => {
                             <span className="font-semibold text-[#e5d8ff]">
                               2. Seuil Maximum (Anti-Coupure pendant que l'IA parle/réfléchit) :
                             </span>
-                            <span className="font-mono font-bold text-[#c4a8ff]">{maxPct} %</span>
+                            <span className="font-mono font-bold text-(--kg-tint-ink)">{maxPct} %</span>
                           </div>
                           <input
                             type="range"
@@ -5437,7 +5288,7 @@ export const Dashboard: React.FC = () => {
                               vcInputMaxThresholdRef.current = clamped;
                               localStorage.setItem("kaona_vc_input_max", String(clamped));
                             }}
-                            className="w-full accent-[#c4a8ff] cursor-pointer h-1.5"
+                            className="w-full accent-(--kg-tint) cursor-pointer h-1.5"
                           />
                           <p className={`text-[10.5px] ${textMuted}`}>
                             Tant que ton micro ne dépasse pas <strong>{maxPct}%</strong>, l'IA (et la Table Ronde) ne sera jamais coupée ni annulée pendant qu'elle réfléchit ou parle.
@@ -5600,10 +5451,10 @@ export const Dashboard: React.FC = () => {
                     <button
                       type="button"
                       onClick={handleInterruptAndSpeak}
-                      className="px-5 py-3 rounded-full text-xs font-semibold flex items-center gap-2 bg-white/10 hover:bg-white/15 text-white border border-white/25 transition cursor-pointer"
+                      className="k-liquid k-liquid--sm flex items-center gap-2 transition cursor-pointer"
                     >
                       <Mic className="w-4 h-4" />
-                      <span>Couper la parole & parler</span>
+                      <span className="k-lab">Couper la parole & parler</span>
                     </button>
                   )}
 
@@ -5612,9 +5463,9 @@ export const Dashboard: React.FC = () => {
                       type="button"
                       onClick={commitVcTurn}
                       disabled={vcProcessing}
-                      className={`px-4 py-2.5 rounded-full text-xs font-semibold border transition cursor-pointer ${bgSubtle} text-white/90 border-white/25 hover:bg-white/10`}
+                      className="k-liquid k-liquid--sm transition cursor-pointer"
                     >
-                      Envoyer maintenant
+                      <span className="k-lab">Envoyer maintenant</span>
                     </button>
                   )}
                 </div>
@@ -5641,15 +5492,15 @@ export const Dashboard: React.FC = () => {
                     value={vcTextInput}
                     onChange={(e) => setVcTextInput(e.target.value)}
                     placeholder="Ou écris une question ici pour que Kaona te réponde à voix haute…"
-                    className={`flex-1 px-4 py-2.5 rounded-full text-xs outline-none ${inputStyle}`}
+                    className={`flex-1 px-4 py-2.5 rounded-[9px] text-xs outline-none ${inputStyle}`}
                   />
                   <button
                     type="submit"
                     disabled={vcProcessing || !vcTextInput.trim()}
-                    className={`px-4 py-2.5 rounded-full text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${btnPrimary}`}
+                    className={`px-4 py-2.5 text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${btnPrimary}`}
                   >
                     <Send className="w-3.5 h-3.5" />
-                    <span>Envoyer</span>
+                    <span className="k-lab">Envoyer</span>
                   </button>
                 </form>
 
@@ -5664,9 +5515,9 @@ export const Dashboard: React.FC = () => {
                       type="button"
                       disabled={vcProcessing}
                       onClick={() => handleSendVcText(undefined, sample)}
-                      className={`px-3 py-1.5 rounded-full text-[11px] border transition cursor-pointer ${bgSubtle} ${textSecondary} hover:text-white`}
+                      className="k-liquid k-liquid--sm transition cursor-pointer"
                     >
-                      <InlineIcon icon={MessageSquare} size={12} />« {sample.slice(0, 58)}… »
+                      <InlineIcon icon={MessageSquare} size={12} /><span className="k-lab">« {sample.slice(0, 58)}… »</span>
                     </button>
                   ))}
                 </div>
@@ -5731,12 +5582,12 @@ export const Dashboard: React.FC = () => {
                                 {m.created_at}
                               </span>
                               {!isUser && m.model && (
-                                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-white/10 text-white/90">
+                                <span className="k-note">
                                   {m.model}
                                 </span>
                               )}
                               {!isUser && m.voice_id && (
-                                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-white/5 text-white/70">
+                                <span className="k-note">
                                   {String(m.voice_id).replace(/^(gemini:|clone:|grok:)/, "")}
                                 </span>
                               )}
@@ -5772,23 +5623,20 @@ export const Dashboard: React.FC = () => {
                                       }
                                     }
                                   }}
-                                  className={`px-2.5 py-1 rounded-full text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition ${
-                                    isPlaying
-                                      ? "bg-amber-500/25 text-amber-200 border border-amber-400/40"
-                                      : "bg-[#68bdb0]/20 text-[#9fd9cf] hover:bg-[#68bdb0]/30"
-                                  }`}
+                                  className="k-liquid k-liquid--sm flex items-center gap-1 cursor-pointer transition"
+                                  aria-pressed={isPlaying}
                                 >
                                   <Volume2 className="w-3 h-3" />
-                                  <span>{isPlaying ? "En lecture (Stop)" : "Réécouter"}</span>
+                                  <span className="k-lab">{isPlaying ? "En lecture (Stop)" : "Réécouter"}</span>
                                 </button>
                               )}
                               <button
                                 type="button"
                                 onClick={() => navigator.clipboard.writeText(m.text || "")}
-                                className={`px-2.5 py-1 rounded-full text-[11px] flex items-center gap-1 cursor-pointer transition ${btnSecondary}`}
+                                className={`px-2.5 py-1 text-[11px] flex items-center gap-1 cursor-pointer transition ${btnSecondary}`}
                               >
                                 <Copy className="w-3 h-3" />
-                                <span>Copier</span>
+                                <span className="k-lab">Copier</span>
                               </button>
                             </div>
                           </div>
@@ -5830,9 +5678,9 @@ export const Dashboard: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setActiveTab("voice_companion")}
-                    className={`px-3.5 py-2 rounded-full text-xs font-semibold cursor-pointer ${btnSecondary}`}
+                    className={`px-3.5 py-2 text-xs font-semibold cursor-pointer ${btnSecondary}`}
                   >
-                    {t("vclone.backToLounge")}
+                    <span className="k-lab">{t("vclone.backToLounge")}</span>
                   </button>
                 </div>
 
@@ -5910,8 +5758,8 @@ export const Dashboard: React.FC = () => {
                       <div className={`text-[11px] ${textMuted}`}>
                         Formats acceptés : WAV, MP3, M4A, OGG, FLAC (voix claire sans musique de fond)
                       </div>
-                      <label className={`inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs font-semibold cursor-pointer transition ${btnPrimary}`}>
-                        <span>Choisir un fichier audio & Cloner</span>
+                      <label className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold cursor-pointer transition ${btnPrimary}`}>
+                        <span className="k-lab">Choisir un fichier audio & Cloner</span>
                         <input
                           type="file"
                           accept=".wav,.mp3,.m4a,.ogg,.flac,.webm,audio/*"
@@ -5973,8 +5821,8 @@ export const Dashboard: React.FC = () => {
                           <InlineIcon icon={Mic} />Méthode 2 : Enregistrer en direct au microphone
                         </span>
                         {cloneRecordingMic && (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-500/25 text-red-200 animate-pulse">
-                            ● REC EN COURS
+                          <span className="k-note k-note--rec">
+                            REC en cours
                           </span>
                         )}
                       </div>
@@ -6017,14 +5865,10 @@ export const Dashboard: React.FC = () => {
                             }
                           }
                         }}
-                        className={`w-full py-2.5 px-4 rounded-xl text-xs font-semibold cursor-pointer transition flex items-center justify-center gap-2 ${
-                          cloneRecordingMic
-                            ? "bg-red-500 hover:bg-red-400 text-white shadow-lg"
-                            : "bg-white/10 hover:bg-white/15 text-white border border-white/15"
-                        }`}
+                        className="k-liquid k-liquid--sm w-full cursor-pointer transition flex items-center justify-center gap-2" aria-pressed={cloneRecordingMic}
                       >
                         <Mic className="w-4 h-4" />
-                        <span>
+                        <span className="k-lab">
                           {cloneRecordingMic
                             ? "Arrêter l'enregistrement & Cloner maintenant"
                             : "Démarrer l'enregistrement micro (6 à 10 sec)"}
@@ -6054,14 +5898,10 @@ export const Dashboard: React.FC = () => {
                           key={c.id}
                           type="button"
                           onClick={() => setCloneSelectedId(c.id)}
-                          className={`px-3 py-2 rounded-2xl text-xs font-semibold transition cursor-pointer flex items-center gap-2 border ${
-                            active
-                              ? "bg-[#9fd9cf]/20 text-[#9fd9cf] border-[#9fd9cf]/55 shadow-sm"
-                              : "bg-white/5 text-white/75 border-white/10 hover:bg-white/10 hover:text-white"
-                          }`}
+                          className="k-liquid k-liquid--sm transition cursor-pointer flex items-center gap-2" aria-pressed={active}
                         >
-                          <span><InlineIcon icon={Dna} size={12} />{c.name}</span>
-                          <span className="text-[10px] font-mono opacity-75">
+                          <InlineIcon icon={Dna} size={12} /><span className="k-lab">{c.name}</span>
+                          <span className="k-lab text-[10px] font-mono opacity-75">
                             {Math.round(c.f0_median_hz || 200)} Hz
                           </span>
                         </button>
@@ -6081,7 +5921,7 @@ export const Dashboard: React.FC = () => {
                             <div>
                               <div className="text-sm font-bold text-white flex items-center gap-2">
                                 <span><InlineIcon icon={Dna} />{activeClone.name}</span>
-                                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#9fd9cf]/20 text-[#9fd9cf]">
+                                <span className="k-note">
                                   {activeClone.register_label || activeClone.gender}
                                 </span>
                               </div>
@@ -6103,9 +5943,9 @@ export const Dashboard: React.FC = () => {
                                     if (res.clones.length > 0) setCloneSelectedId(res.clones[0].id);
                                   }
                                 }}
-                                className="px-2.5 py-1 rounded-xl text-[11px] bg-red-500/15 hover:bg-red-500/25 text-red-300 border border-red-400/30 cursor-pointer"
+                                className="k-liquid k-liquid--sm cursor-pointer k-liquid--accent"
                               >
-                                Supprimer ce clone
+                                <span className="k-lab">Supprimer ce clone</span>
                               </button>
                             )}
                           </div>
@@ -6285,9 +6125,9 @@ export const Dashboard: React.FC = () => {
                                 );
                                 window.setTimeout(() => setCloneFlashMsg(null), 4000);
                               }}
-                              className="px-3 py-1.5 rounded-xl text-[11px] font-semibold bg-[#9fd9cf]/20 hover:bg-[#9fd9cf]/30 text-[#9fd9cf] border border-[#9fd9cf]/40 cursor-pointer transition"
+                              className="k-liquid k-liquid--sm cursor-pointer transition k-liquid--accent"
                             >
-                              <InlineIcon icon={MessageSquare} size={12} />Utiliser comme voix principale du Salon Vocal
+                              <InlineIcon icon={MessageSquare} size={12} /><span className="k-lab">Utiliser comme voix principale du Salon Vocal</span>
                             </button>
                             <button
                               type="button"
@@ -6302,9 +6142,9 @@ export const Dashboard: React.FC = () => {
                                 );
                                 window.setTimeout(() => setCloneFlashMsg(null), 4000);
                               }}
-                              className="px-3 py-1.5 rounded-xl text-[11px] font-semibold bg-white/10 hover:bg-white/15 text-white border border-white/15 cursor-pointer transition"
+                              className="k-liquid k-liquid--sm cursor-pointer transition"
                             >
-                              <InlineIcon icon={User} size={12} />Assigner à Intervenant A (Table Ronde)
+                              <InlineIcon icon={User} size={12} /><span className="k-lab">Assigner à Intervenant A (Table Ronde)</span>
                             </button>
                             <button
                               type="button"
@@ -6319,9 +6159,9 @@ export const Dashboard: React.FC = () => {
                                 );
                                 window.setTimeout(() => setCloneFlashMsg(null), 4000);
                               }}
-                              className="px-3 py-1.5 rounded-xl text-[11px] font-semibold bg-white/10 hover:bg-white/15 text-white border border-white/15 cursor-pointer transition"
+                              className="k-liquid k-liquid--sm cursor-pointer transition"
                             >
-                              <InlineIcon icon={User} size={12} />Assigner à Intervenant B (Table Ronde)
+                              <InlineIcon icon={User} size={12} /><span className="k-lab">Assigner à Intervenant B (Table Ronde)</span>
                             </button>
                           </div>
                         </div>
@@ -6375,846 +6215,13 @@ export const Dashboard: React.FC = () => {
                               className={`px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer shrink-0 disabled:opacity-50 ${btnPrimary}`}
                             >
                               {!clonePreviewLoading && <InlineIcon icon={Play} size={12} />}
-                              {clonePreviewLoading ? "Synthèse GPU…" : "Synthétiser & Écouter"}
+                              <span className="k-lab">{clonePreviewLoading ? "Synthèse GPU…" : "Synthétiser & Écouter"}</span>
                             </button>
                           </div>
                         </div>
                       </div>
                     );
                   })()}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* =========================================================
-              TAB 1B: MODE PROMPT ARCHITECT (Dictée Orale -> Prompt IDE Structuré)
-             ========================================================= */}
-          {activeTab === "prompt_architect" && (
-            <div className="max-w-6xl mx-auto space-y-5">
-              {/* Clean Header & Compact Toolbar */}
-              <div className={`p-4 border space-y-3.5 ${calloutLumen}`}>
-                <div className="flex items-center justify-between gap-4 flex-wrap">
-                  <div className="flex items-center gap-3">
-                    <span className="w-9 h-9 rounded-2xl bg-[#efefc9]/20 border border-[#efefc9]/40 flex items-center justify-center text-[#efefc9] shrink-0">
-                      <Sparkles className="w-4 h-4" />
-                    </span>
-                    <div>
-                      <h2 className={`text-lg font-semibold tracking-tight ${textPrimary}`}>
-                        {t("pa.title")}
-                      </h2>
-                      <p className={`text-xs ${textSecondary}`}>
-                        {t("pa.subtitle")}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2 shrink-0 flex-wrap">
-                    {history.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const latest = history[0]?.polished_text || history[0]?.raw_text || "";
-                          if (latest) {
-                            setPaRawInput(latest);
-                            transformInPromptArchitect(latest);
-                          }
-                        }}
-                        className={`px-3 py-1.5 rounded-full text-xs font-medium flex items-center gap-1.5 cursor-pointer transition ${btnSecondary}`}
-                      >
-                        <RotateCcw className="w-3.5 h-3.5 text-[#9fd9cf]" />
-                        <span>{t("pa.importLast")}</span>
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        if (engineState === "listening") {
-                          playSoundCue("stop");
-                          await apiFetch("/api/dictation/stop", { method: "POST" });
-                        } else {
-                          playSoundCue("start");
-                          await apiFetch("/api/dictation/toggle-handsfree", { method: "POST" });
-                        }
-                      }}
-                      className={`px-3.5 py-1.5 rounded-full text-xs font-semibold flex items-center gap-2 cursor-pointer transition ${
-                        engineState === "listening"
-                          ? "bg-[#d9381e] hover:bg-[#b82e18] text-white"
-                          : btnPrimary
-                      }`}
-                    >
-                      {engineState === "listening" ? (
-                        <>
-                          <Square className="w-3.5 h-3.5 fill-current" /> <span>{t("home.stopDictation")}</span>
-                        </>
-                      ) : (
-                        <>
-                          <Mic className="w-3.5 h-3.5" /> <span>{t("pa.dictatePrompt")}</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-                </div>
-
-                {/* Single Compact Controls Row: LLM Provider + Direct at Cursor + Vision Zone */}
-                <div className={`p-3 rounded-2xl border flex items-center justify-between gap-3 flex-wrap ${bgSubtle}`}>
-                  <div className="flex items-center gap-1.5 flex-wrap text-xs">
-                    <span className={`font-medium mr-1 ${textSecondary}`}>{t("pa.activeLlm")}</span>
-                    {[
-                      { id: "deepseek", label: `DeepSeek V3 ${maskedKeys.DEEPSEEK_API_KEY?.configured ? "" : ""}` },
-                      { id: "gemini", label: `Gemini 2.5 Flash ${maskedKeys.GEMINI_API_KEY?.configured ? "" : ""}` },
-                      { id: "ollama", label: `Ollama (${settings.ollama_model || "qwen3.5:9b"})` },
-                    ].map((prov) => {
-                      const isSel = (settings.llm_provider || "gemini") === prov.id;
-                      return (
-                        <button
-                          key={prov.id}
-                          type="button"
-                          onClick={async () => {
-                            await handleUpdateSetting("llm_provider", prov.id);
-                            if (paRawInput.trim()) {
-                              transformInPromptArchitect(paRawInput, paTargetIde, paFormatStyle, prov.id);
-                            }
-                          }}
-                          className={`px-2.5 py-1 rounded-full text-[11px] font-medium cursor-pointer transition border ${
-                            isSel
-                              ? "bg-[#68bdb0]/20 border-[#68bdb0]/60 text-[#9fd9cf] font-semibold"
-                              : `${bgHoverRow} border-white/10 ${textSecondary}`
-                          }`}
-                        >
-                          {prov.label}
-                        </button>
-                      );
-                    })}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSettingsSection("account");
-                        setActiveTab("settings");
-                      }}
-                      className={`px-2.5 py-1 rounded-full text-[11px] flex items-center gap-1 cursor-pointer ${btnSecondary}`}
-                    >
-                      <KeyRound className="w-3 h-3 text-[#efefc9]" />
-                      <span>{t("pa.apiKeysBtn")}</span>
-                    </button>
-                  </div>
-
-                  <div className="flex items-center gap-3 flex-wrap">
-                    <label className={`flex items-center gap-2 text-xs cursor-pointer select-none ${textPrimary}`}>
-                      <input
-                        type="checkbox"
-                        checked={Boolean(settings.direct_prompt_architect_mode)}
-                        onChange={(e) => handleUpdateSetting("direct_prompt_architect_mode", e.target.checked)}
-                        className="w-3.5 h-3.5 rounded cursor-pointer"
-                      />
-                      <span>
-                        {t("pa.directCursor", {
-                          shortcut: shortcutLabel(settings.shortcut_prompt_architect || "Alt+Shift+A"),
-                        })}
-                      </span>
-                    </label>
-
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        await apiFetch("/api/vision-aware/toggle", { method: "POST" });
-                      }}
-                      className="px-3 py-1 rounded-full text-[11px] font-semibold bg-sky-400/20 hover:bg-sky-400/30 border border-sky-400/45 text-sky-200 flex items-center gap-1.5 cursor-pointer transition"
-                    >
-                      <span>
-                        <InlineIcon icon={Eye} size={12} />{t("pa.visionZone", { shortcut: shortcutLabel(settings.shortcut_vision_aware || "Alt+!") })}
-                      </span>
-                    </button>
-                  </div>
-                </div>
-
-                {lastVisionCapture?.vision_capture && (
-                  <div className={`p-3 rounded-xl border grid grid-cols-12 gap-3 items-start ${bgCard}`}>
-                    {lastVisionCapture.vision_capture.image_url && (
-                      <div className="col-span-4">
-                        <img
-                          src={`${ENGINE_HTTP}${lastVisionCapture.vision_capture.image_url}`}
-                          alt="Vision Capture"
-                          className="w-full max-h-32 object-contain rounded-lg border border-white/15 bg-black/50"
-                        />
-                      </div>
-                    )}
-                    <div className={lastVisionCapture.vision_capture.image_url ? "col-span-8" : "col-span-12"}>
-                      <div className={`p-2.5 rounded-lg border font-mono text-[11px] max-h-28 overflow-y-auto whitespace-pre-wrap select-text ${bgSubtle} ${textPrimary}`}>
-                        {lastVisionCapture.vision_capture.ocr_text || "(Vision LLM)"}
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* Target IDE & 6 Specialized Prompt Styles Selectors */}
-                <div className="space-y-2.5 pt-1">
-                  <div className="flex items-center justify-between gap-4 flex-wrap">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className={`text-[11px] font-medium ${textSecondary}`}>IDE Cible :</span>
-                      {[
-                        { id: "antigravity", label: "Antigravity", icon: Rocket },
-                        { id: "claude_code", label: "Claude Code", icon: Bot },
-                        { id: "cursor", label: "Cursor / Universel" },
-                      ].map((ide) => (
-                        <button
-                          key={ide.id}
-                          type="button"
-                          onClick={() => {
-                            const nextIde = ide.id as "antigravity" | "claude_code" | "cursor";
-                            setPaTargetIde(nextIde);
-                            handleUpdateSetting("prompt_architect_default_ide", nextIde);
-                            if (paRawInput.trim()) {
-                              transformInPromptArchitect(paRawInput, nextIde, paFormatStyle);
-                            }
-                          }}
-                          className={`px-3 py-1.5 rounded-full text-xs font-medium cursor-pointer transition ${
-                            paTargetIde === ide.id ? btnPrimary : btnSecondary
-                          }`}
-                        >
-                          {ide.icon && <InlineIcon icon={ide.icon} size={12} />}
-                          {ide.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className={`text-[11px] font-medium mr-1 ${textSecondary}`}>
-                      Style de Prompt (6 modes) :
-                    </span>
-                    {[
-                      { id: "structured", label: "Structuré (Contexte + Tirets)", icon: Ruler },
-                      { id: "bug_fix", label: "Debug & Correctif", icon: Bug },
-                      { id: "feature_spec", label: "Nouvelle Feature", icon: Sparkles },
-                      { id: "refactoring", label: "Refactoring & Perf", icon: Wrench },
-                      { id: "checklist", label: "Checklist directe (- )", icon: ListChecks },
-                      { id: "concise", label: "Dense & Concis", icon: Target },
-                    ].map((st) => (
-                      <button
-                        key={st.id}
-                        type="button"
-                        onClick={() => {
-                          const nextStyle = st.id as PromptStyleId;
-                          setPaFormatStyle(nextStyle);
-                          handleUpdateSetting("prompt_architect_default_style", nextStyle);
-                          if (paRawInput.trim()) {
-                            transformInPromptArchitect(paRawInput, paTargetIde, nextStyle);
-                          }
-                        }}
-                        className={`px-3 py-1.5 rounded-full text-xs font-medium cursor-pointer transition ${
-                          paFormatStyle === st.id ? btnPrimary : btnSecondary
-                        }`}
-                      >
-                        <InlineIcon icon={st.icon} size={12} />
-                        {st.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              {/* Side-by-Side Workspace: Oral Dictation Input (Left) -> Structured IDE Prompt (Right) */}
-              <div className="grid grid-cols-12 gap-5">
-                {/* Left Column: Raw / Oral Dictation Input + Recent Dictations Picker */}
-                <div className={`col-span-6 p-5 border flex flex-col justify-between space-y-4 ${bgCard}`}>
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className={`text-xs font-semibold uppercase tracking-wider ${textSecondary}`}>
-                        1. Ta dictée à l'oral (brute ou modifiée)
-                      </span>
-                      {paRawInput && (
-                        <button
-                          type="button"
-                          onClick={() => setPaRawInput("")}
-                          className={`text-[11px] hover:underline cursor-pointer ${textMuted}`}
-                        >
-                          Vider
-                        </button>
-                      )}
-                    </div>
-
-                    <textarea
-                      value={paRawInput}
-                      onChange={(e) => setPaRawInput(e.target.value)}
-                      rows={10}
-                      placeholder="Dicte avec ton raccourci habituel ou colle ici une explication orale longue/confuse que tu veux restructurer en prompt parfait pour Antigravity ou Claude Code…"
-                      className={`w-full p-3.5 rounded-2xl border text-[13px] leading-relaxed focus:outline-none ${bgSubtle} ${textPrimary}`}
-                    />
-
-                    <button
-                      type="button"
-                      onClick={() => transformInPromptArchitect()}
-                      disabled={paLoading || !paRawInput.trim()}
-                      className={`w-full py-2.5 px-4 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer transition disabled:opacity-50 ${btnPrimary}`}
-                    >
-                      <Sparkles className={`w-4 h-4 ${paLoading ? "animate-spin" : ""}`} />
-                      <span>
-                        {paLoading
-                          ? "Restructuration par le LLM en cours…"
-                          : "Restructurer en Prompt IDE (Antigravity / Claude Code)"}
-                      </span>
-                    </button>
-                  </div>
-
-                  {/* Quick picker from recent dictations */}
-                  {history.length > 0 && (
-                    <div className="pt-3 border-t border-white/10 space-y-2">
-                      <div className={`text-[11px] font-medium ${textSecondary}`}>
-                        Charger rapidement une de tes dernières dictées :
-                      </div>
-                      <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
-                        {history.slice(0, 5).map((h) => (
-                          <div
-                            key={h.id}
-                            onClick={() => {
-                              const txt = h.polished_text || h.raw_text || "";
-                              setPaRawInput(txt);
-                              transformInPromptArchitect(txt);
-                            }}
-                            className={`p-2 rounded-xl border text-[11.5px] truncate cursor-pointer transition ${bgSubtle} ${bgHoverRow} ${textPrimary}`}
-                            title="Cliquer pour restructurer cette dictée"
-                          >
-                            <span className={`font-mono text-[10px] mr-2 ${textMuted}`}>
-                              {new Date(h.timestamp_ms).toLocaleTimeString("fr-FR", {
-                                hour: "2-digit",
-                                minute: "2-digit",
-                              })}
-                            </span>
-                            {h.polished_text}
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                {/* Right Column: Structured Prompt Output Ready to Copy */}
-                <div className={`col-span-6 p-5 border flex flex-col justify-between space-y-4 ${bgCard}`}>
-                  <div className="space-y-3 flex-1 flex flex-col">
-                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <span className={`text-xs font-semibold uppercase tracking-wider text-[#9fd9cf]`}>
-                        2. Prompt restructuré prêt pour l'IDE
-                      </span>
-                      {paMeta && (
-                        <span className={`text-[10.5px] px-2.5 py-0.5 rounded-full font-mono ${bgSubtle} ${textSecondary}`}>
-                          {paMeta.provider} ({paMeta.model}) • {paMeta.latency_ms} ms
-                        </span>
-                      )}
-                    </div>
-
-                    <textarea
-                      value={paStructuredOutput}
-                      onChange={(e) => setPaStructuredOutput(e.target.value)}
-                      rows={12}
-                      placeholder="Clique sur « Restructurer en Prompt IDE » à gauche pour générer ici ton prompt structuré (avec Contexte, Spécifications en tirets - , et identifiants techniques en backticks)…"
-                      className={`w-full flex-1 p-3.5 rounded-2xl border text-[13px] font-mono leading-relaxed focus:outline-none ${bgSubtle} ${textPrimary}`}
-                    />
-
-                    {paMeta?.workspace_terms && paMeta.workspace_terms.length > 0 && (
-                      <div className="flex items-center gap-1.5 flex-wrap pt-1">
-                        <span className={`text-[10px] ${textMuted}`}>Contexte Workspace injecté :</span>
-                        {paMeta.workspace_terms.slice(0, 8).map((t, i) => (
-                          <span
-                            key={i}
-                            className={`text-[10px] px-2 py-0.5 rounded-md font-mono ${bgSubtle} ${textSecondary}`}
-                          >
-                            {t}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-2 pt-2">
-                    <button
-                      type="button"
-                      disabled={!paStructuredOutput.trim()}
-                      onClick={async () => {
-                        if (!paStructuredOutput.trim()) return;
-                        await navigator.clipboard.writeText(paStructuredOutput);
-                        setPaCopied(true);
-                        setTimeout(() => setPaCopied(false), 2500);
-                      }}
-                      className={`flex-1 py-2.5 px-4 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer transition disabled:opacity-50 ${btnPrimary}`}
-                    >
-                      {paCopied ? (
-                        <>
-                          <Check className="w-4 h-4 text-emerald-600" /> Prompt copié dans le presse-papier !
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="w-4 h-4" /> Copier le Prompt restructuré
-                        </>
-                      )}
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {/* =========================================================
-                  PANIER DE CONTEXTE MULTI-BLOCS (`Alt+Shift+!`)
-                 ========================================================= */}
-              <div className={`p-5 border space-y-3.5 ${bgCard}`}>
-                <div className="flex items-center justify-between gap-3 flex-wrap">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-semibold text-[#9fd9cf]">
-                        <InlineIcon icon={ClipboardList} />Panier de Contexte Multi-Blocs ({shortcutLabel(settings.shortcut_context_basket || "Alt+Shift+!")})
-                      </span>
-                      <span className="text-[10.5px] px-2 py-0.5 rounded-full bg-[#68bdb0]/20 text-[#9fd9cf] border border-[#68bdb0]/35 font-mono">
-                        {contextBasket.length} bloc{contextBasket.length > 1 ? "s" : ""} accumulé{contextBasket.length > 1 ? "s" : ""}
-                      </span>
-                    </div>
-                    <p className={`text-[11px] mt-0.5 ${textSecondary}`}>
-                      Sélectionne un bout de code dans VS Code, puis un log dans ton terminal ou une doc dans Chrome en appuyant sur{" "}
-                      <kbd className="px-1.5 py-0.5 rounded bg-white/10 font-mono text-[10.5px]">
-                        {shortcutLabel(settings.shortcut_context_basket || "Alt+Shift+!")}
-                      </kbd>{" "}
-                      (ou dis <em>« Ajoute au panier »</em>). Tous les blocs sont automatiquement tissés dans ton prochain Prompt Architect !
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => handleAddContextBasketItem(true)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition ${btnSecondary}`}
-                    >
-                      <Plus className="w-3.5 h-3.5 text-[#9fd9cf]" />
-                      Capturer la sélection / presse-papier
-                    </button>
-                    {contextBasket.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={handleClearContextBasket}
-                        className="px-3 py-1.5 rounded-xl text-xs font-medium bg-[#ef5350]/15 hover:bg-[#ef5350]/25 text-[#ff8a80] border border-[#ef5350]/30 cursor-pointer transition"
-                      >
-                        Vider le panier ({contextBasket.length})
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                {/* Add manual block to Context Basket */}
-                <div className="flex items-center gap-2">
-                  <input
-                    type="text"
-                    value={newBasketLabel}
-                    onChange={(e) => setNewBasketLabel(e.target.value)}
-                    placeholder="Source / Label (ex: Terminal Log, api.ts)…"
-                    className={`w-48 px-3 py-2 rounded-xl border text-xs focus:outline-none ${bgSubtle} ${textPrimary}`}
-                  />
-                  <input
-                    type="text"
-                    value={newBasketText}
-                    onChange={(e) => setNewBasketText(e.target.value)}
-                    placeholder="Colle ou saisis un bloc de contexte supplémentaire à inclure dans le prompt…"
-                    className={`flex-1 px-3 py-2 rounded-xl border text-xs font-mono focus:outline-none ${bgSubtle} ${textPrimary}`}
-                  />
-                  <button
-                    type="button"
-                    disabled={!newBasketText.trim()}
-                    onClick={() => handleAddContextBasketItem(false)}
-                    className={`px-3.5 py-2 rounded-xl text-xs font-semibold cursor-pointer disabled:opacity-40 ${btnPrimary}`}
-                  >
-                    + Ajouter au panier
-                  </button>
-                </div>
-
-                {contextBasket.length > 0 && (
-                  <div className="grid grid-cols-2 gap-2.5 pt-1">
-                    {contextBasket.map((blk, bi) => (
-                      <div
-                        key={blk.id}
-                        className={`p-3 rounded-xl border space-y-1.5 ${bgSubtle}`}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-[11px] font-semibold text-[#efefc9] truncate">
-                            #{bi + 1} • {blk.label || blk.app_name || "Contexte"}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteContextBasketItem(blk.id)}
-                            className={`text-xs hover:text-[#ef5350] cursor-pointer ${textMuted}`}
-                            title="Retirer ce bloc du panier"
-                          >
-                            ×
-                          </button>
-                        </div>
-                        <pre className={`text-[11px] font-mono line-clamp-3 whitespace-pre-wrap leading-relaxed ${textSecondary}`}>
-                          {blk.content || blk.text}
-                        </pre>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* =========================================================
-              TAB: MODE RÉPONSE E-MAIL INTELLIGENTE (`Alt+M`)
-             ========================================================= */}
-          {activeTab === "email_reply" && (
-            <div className="max-w-6xl mx-auto space-y-5">
-              {/* Clean Header & Actions */}
-              <div className={`p-4 border ${calloutLumen}`}>
-                <div className="flex items-center justify-between gap-4 flex-wrap">
-                  <div className="flex items-center gap-3">
-                    <span className="w-9 h-9 rounded-2xl bg-[#68bdb0]/20 border border-[#68bdb0]/40 flex items-center justify-center text-[#9fd9cf] shrink-0">
-                      <Mail className="w-4 h-4" />
-                    </span>
-                    <div>
-                      <h2 className={`text-lg font-semibold tracking-tight ${textPrimary}`}>
-                        {t("email.title")}
-                      </h2>
-                      <p className={`text-xs ${textSecondary}`}>
-                        {t("email.subtitle", {
-                          shortcut: shortcutLabel(settings.shortcut_email_reply || "Alt+M"),
-                        })}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        (window.kaonaElectron as any)?.openReplyWindow?.({
-                          email_text: emailSourceText,
-                          sender_name: emailSenderName,
-                          subject: emailSubject,
-                          user_instructions: emailInstructions,
-                          reply_body: emailGeneratedReply,
-                          tone: emailTone,
-                          reply_intent: emailIntent,
-                        });
-                      }}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition ${btnSecondary}`}
-                    >
-                      <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                      <span>{t("email.openPopup")}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleCaptureOpenEmail}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition ${btnSecondary}`}
-                    >
-                      <Copy className="w-3.5 h-3.5 text-[#9fd9cf]" />
-                      <span>{t("email.captureSelected")}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleStartEmailReplyDictation}
-                      className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition ${btnPrimary}`}
-                    >
-                      <Mic className="w-3.5 h-3.5" />
-                      <span>
-                        {t("email.dictateReply", {
-                          shortcut: shortcutLabel(settings.shortcut_email_reply || "Alt+M"),
-                        })}
-                      </span>
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {/* Tone & Quick Intent Selector Bar */}
-              <div className={`p-4 border space-y-3 ${bgCard}`}>
-                <div className="flex items-center justify-between gap-3 flex-wrap">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className={`text-xs font-semibold mr-1 ${textPrimary}`}><InlineIcon icon={Drama} />Ton de la réponse :</span>
-                    {[
-                      { id: "professional", label: "Pro & Cordial", icon: Briefcase },
-                      { id: "concise", label: "Direct & Concis" },
-                      { id: "friendly", label: "Chaleureux", icon: Handshake },
-                      { id: "formal", label: "Formel / Administratif", icon: Landmark },
-                      { id: "english", label: "In English", icon: Languages },
-                    ].map((t) => (
-                      <button
-                        key={t.id}
-                        type="button"
-                        onClick={() => {
-                          setEmailTone(t.id);
-                          handleUpdateSetting("email_reply_default_tone", t.id);
-                          if (emailSourceText.trim()) {
-                            handleGenerateEmailReply(emailIntent, t.id, false);
-                          }
-                        }}
-                        className={`px-3 py-1.5 rounded-full text-xs font-semibold cursor-pointer transition ${
-                          emailTone === t.id ? btnPrimary : btnSecondary
-                        }`}
-                      >
-                        {t.icon && <InlineIcon icon={t.icon} size={12} />}
-                        {t.label}
-                      </button>
-                    ))}
-                  </div>
-
-                  <div className="flex items-center gap-3 flex-wrap">
-                    <div className="flex items-center gap-1.5">
-                      <span className={`text-xs font-semibold ${textPrimary}`}><InlineIcon icon={Brain} />Modèle IA :</span>
-                      <KaonaSelect
-                        value={emailSelectedModelId}
-                        onChange={(e) => {
-                          const newId = e.target.value;
-                          setEmailSelectedModelId(newId);
-                          if (emailSourceText.trim()) {
-                            handleGenerateEmailReply(emailIntent, emailTone, false, newId);
-                          }
-                        }}
-                        className={`px-2.5 py-1.5 rounded-xl text-xs font-medium outline-none cursor-pointer ${inputStyle}`}
-                        title="Modèle IA selon les clés API renseignées dans les Paramètres"
-                      >
-                        {(emailAvailableModels.length > 0
-                          ? emailAvailableModels
-                          : [
-                              {
-                                id: "gemini:gemini-2.5-flash",
-                                provider: "gemini",
-                                model: "gemini-2.5-flash",
-                                label: "Google Gemini 2.5 Flash (Clé Gemini)",
-                              },
-                              {
-                                id: "ollama:qwen3.5:9b",
-                                provider: "ollama",
-                                model: "qwen3.5:9b",
-                                label: "Ollama Local GPU (Sans clé API)",
-                              },
-                            ]
-                        ).map((m) => (
-                          <option key={m.id} value={m.id} className="bg-[#18191e] text-white">
-                            {m.label}
-                          </option>
-                        ))}
-                      </KaonaSelect>
-                    </div>
-
-                    <label className={`flex items-center gap-2 text-xs cursor-pointer select-none ${textSecondary}`}>
-                      <input
-                        type="checkbox"
-                        checked={Boolean(settings.email_reply_auto_paste)}
-                        onChange={(e) => handleUpdateSetting("email_reply_auto_paste", e.target.checked)}
-                        className="w-3.5 h-3.5 rounded cursor-pointer"
-                      />
-                      <span>Coller automatiquement ({shortcutLabel(settings.shortcut_email_reply || "Alt+M")})</span>
-                    </label>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-1.5 flex-wrap pt-1 border-t border-white/[0.06]">
-                  <span className={`text-xs font-semibold mr-1 ${textPrimary}`}>
-                    Intentions rapides en 1 clic :
-                  </span>
-                  {[
-                    { id: "auto", label: "Auto (selon consignes)", icon: Sparkles },
-                    { id: "accept", label: "Accepter / Confirmer" },
-                    { id: "schedule", label: "Proposer un créneau / Appel", icon: CalendarClock },
-                    { id: "clarify", label: "Demander des précisions", icon: CircleHelp },
-                    { id: "acknowledge", label: "Accuser bonne réception", icon: ThumbsUp },
-                    { id: "decline", label: "Décliner poliment", icon: Ban },
-                  ].map((it) => (
-                    <button
-                      key={it.id}
-                      type="button"
-                      onClick={() => {
-                        setEmailIntent(it.id);
-                        if (emailSourceText.trim()) {
-                          handleGenerateEmailReply(it.id, emailTone, false);
-                        }
-                      }}
-                      className={`px-2.5 py-1 rounded-full text-[11px] font-medium border cursor-pointer transition ${
-                        emailIntent === it.id
-                          ? "bg-[#68bdb0]/25 text-[#9fd9cf] border-[#68bdb0]/50 font-semibold"
-                          : `${bgSubtle} ${textSecondary} hover:text-white`
-                      }`}
-                    >
-                      {it.icon && <InlineIcon icon={it.icon} size={12} />}
-                      {it.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Main 2-Column Email Studio */}
-              <div className="grid grid-cols-12 gap-4 items-stretch">
-                {/* Left Column: Incoming Email + Voice / Text Instructions */}
-                <div className={`col-span-6 p-5 border flex flex-col justify-between space-y-4 ${bgCard}`}>
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <span className={`text-xs font-semibold uppercase tracking-wider ${textSecondary}`}>
-                        {t("email.incoming", { shortcut: shortcutLabel(settings.shortcut_email_reply || "Alt+M") })}
-                      </span>
-                      {(capturedEmail?.mail_app || capturedEmail?.source_label) && (
-                        <span className="text-[10.5px] px-2.5 py-0.5 rounded-full bg-white/10 text-[#9fd9cf] font-mono">
-                          {capturedEmail.mail_app || capturedEmail.source_label}
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2.5">
-                      <div>
-                        <label className={`block text-[10.5px] font-medium mb-1 ${textMuted}`}>
-                          Expéditeur détecté (optionnel)
-                        </label>
-                        <input
-                          type="text"
-                          value={emailSenderName}
-                          onChange={(e) => setEmailSenderName(e.target.value)}
-                          placeholder="Ex: Camille, Marie, Client…"
-                          className={`w-full px-3 py-1.5 rounded-xl border text-xs focus:outline-none ${bgSubtle} ${textPrimary}`}
-                        />
-                      </div>
-                      <div>
-                        <label className={`block text-[10.5px] font-medium mb-1 ${textMuted}`}>
-                          Objet du mail (optionnel)
-                        </label>
-                        <input
-                          type="text"
-                          value={emailSubject}
-                          onChange={(e) => setEmailSubject(e.target.value)}
-                          placeholder="Ex: Proposition commerciale / Réunion…"
-                          className={`w-full px-3 py-1.5 rounded-xl border text-xs focus:outline-none ${bgSubtle} ${textPrimary}`}
-                        />
-                      </div>
-                    </div>
-
-                    <textarea
-                      value={emailSourceText}
-                      onChange={(e) => setEmailSourceText(e.target.value)}
-                      rows={8}
-                      placeholder="Sélectionne un e-mail dans ton navigateur ou client mail et appuie sur Alt+M (ou clique sur « Capturer l'e-mail sélectionné » ci-dessus, ou colle le texte de l'e-mail ici)…"
-                      className={`w-full p-3.5 rounded-2xl border text-xs leading-relaxed focus:outline-none ${bgSubtle} ${textPrimary}`}
-                    />
-
-                    <div>
-                      <div className="flex items-center justify-between mb-1">
-                        <label className={`text-[11px] font-semibold text-[#efefc9]`}>
-                          <InlineIcon icon={Mic} size={12} />Tes consignes pour la réponse (optionnel — tu peux dicter ici)
-                        </label>
-                        <span className={`text-[10px] ${textMuted}`}>
-                          Laisse vide pour une réponse automatique selon l'intention
-                        </span>
-                      </div>
-                      <textarea
-                        value={emailInstructions}
-                        onChange={(e) => setEmailInstructions(e.target.value)}
-                        rows={3}
-                        placeholder="Ex: Dis-lui que je valide le devis, qu'on peut faire un point mardi à 15h sur Meet et remercie-le pour sa réactivité…"
-                        className={`w-full p-3 rounded-xl border text-xs leading-relaxed focus:outline-none ${bgSubtle} ${textPrimary}`}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2 pt-1">
-                    <button
-                      type="button"
-                      disabled={emailLoading || !emailSourceText.trim()}
-                      onClick={() => handleGenerateEmailReply(emailIntent, emailTone, false)}
-                      className={`flex-1 py-2.5 px-4 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer transition disabled:opacity-50 ${btnPrimary}`}
-                    >
-                      <Sparkles className={`w-4 h-4 ${emailLoading ? "animate-spin" : ""}`} />
-                      <span>
-                        {emailLoading ? "Rédaction de la réponse IA…" : "Générer la réponse à cet e-mail"}
-                      </span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* Right Column: Generated Reply Ready to Copy / Paste */}
-                <div className={`col-span-6 p-5 border flex flex-col justify-between space-y-4 ${bgCard}`}>
-                  <div className="space-y-3 flex-1 flex flex-col">
-                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <span className="text-xs font-semibold uppercase tracking-wider text-[#9fd9cf]">
-                        2. Réponse générée prête à envoyer
-                      </span>
-                      {emailMeta && (
-                        <span className={`text-[10.5px] px-2.5 py-0.5 rounded-full font-mono ${bgSubtle} ${textSecondary}`}>
-                          {emailMeta.provider} ({emailMeta.model}) • {emailMeta.latency_ms} ms
-                        </span>
-                      )}
-                    </div>
-
-                    <textarea
-                      value={emailGeneratedReply}
-                      onChange={(e) => setEmailGeneratedReply(e.target.value)}
-                      rows={13}
-                      placeholder="La réponse générée apparaîtra ici, prête à être collée dans Gmail, Outlook, ProtonMail ou Thunderbird…"
-                      className={`w-full flex-1 p-3.5 rounded-2xl border text-[13px] leading-relaxed focus:outline-none ${bgSubtle} ${textPrimary}`}
-                    />
-                  </div>
-
-                  <div className="flex items-center gap-2 pt-2">
-                    <button
-                      type="button"
-                      disabled={!emailGeneratedReply.trim()}
-                      onClick={() => handlePasteEmailReply(emailGeneratedReply)}
-                      className="flex-1 py-2.5 px-4 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 bg-[#68bdb0] hover:bg-[#7cd0c3] text-[#081311] cursor-pointer transition disabled:opacity-50"
-                    >
-                      {emailPasted ? (
-                        <>
-                          <Check className="w-4 h-4" /> Collé dans la messagerie !
-                        </>
-                      ) : (
-                        <>
-                          <Send className="w-4 h-4" /> Coller dans la messagerie
-                        </>
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!emailGeneratedReply.trim()}
-                      onClick={async () => {
-                        if (!emailGeneratedReply.trim()) return;
-                        await navigator.clipboard.writeText(emailGeneratedReply);
-                        setEmailCopied(true);
-                        setTimeout(() => setEmailCopied(false), 2200);
-                      }}
-                      className={`flex-1 py-2.5 px-4 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer transition disabled:opacity-50 ${btnPrimary}`}
-                    >
-                      {emailCopied ? (
-                        <>
-                          <Check className="w-4 h-4 text-emerald-600" /> Réponse copiée !
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="w-4 h-4" /> Copier la réponse
-                        </>
-                      )}
-                    </button>
-                  </div>
-
-                  {emailHistory.length > 0 && (
-                    <div className="space-y-1.5 pt-2 border-t border-white/[0.06]">
-                      <div className={`text-[11px] font-medium ${textSecondary}`}>
-                        Réponses e-mail récentes (cliquer pour recharger) :
-                      </div>
-                      <div className="max-h-28 overflow-y-auto space-y-1 pr-1">
-                        {emailHistory.slice(0, 5).map((item) => (
-                          <div
-                            key={item.id}
-                            onClick={() => {
-                              setEmailSourceText(item.email_text || "");
-                              setEmailSenderName(item.sender_name || "");
-                              setEmailSubject(item.suggested_subject || item.subject || "");
-                              setEmailInstructions(item.user_instructions || item.reply_instructions || "");
-                              setEmailGeneratedReply(item.reply_body || item.reply_text || "");
-                            }}
-                            className={`p-2 rounded-xl border text-[11px] cursor-pointer truncate flex items-center justify-between gap-2 ${bgSubtle} ${bgHoverRow} ${textPrimary}`}
-                          >
-                            <span className="truncate select-text">
-                              <strong className="text-[#9fd9cf]">{item.sender_name || "E-mail"}</strong>
-                              {(item.suggested_subject || item.subject)
-                                ? ` — ${item.suggested_subject || item.subject}`
-                                : ""}{" "}
-                              : {item.reply_body || item.reply_text}
-                            </span>
-                            <span className={`text-[10px] font-mono shrink-0 ${textMuted}`}>{item.tone}</span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
                 </div>
               </div>
             </div>
@@ -7239,7 +6246,7 @@ export const Dashboard: React.FC = () => {
                   className={`px-3.5 py-2 rounded-xl text-xs font-medium flex items-center gap-2 cursor-pointer ${btnPrimary}`}
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
-                  <span>Synchroniser depuis Wispr Flow</span>
+                  <span className="k-lab">Synchroniser depuis Wispr Flow</span>
                 </button>
               </div>
 
@@ -7382,10 +6389,10 @@ export const Dashboard: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setShowImportTranscriptModal((v) => !v)}
-                      className={`px-3.5 py-2 rounded-full text-xs font-medium flex items-center gap-1.5 cursor-pointer transition ${btnSecondary}`}
+                      className={`px-3.5 py-2 text-xs font-medium flex items-center gap-1.5 cursor-pointer transition ${btnSecondary}`}
                     >
                       <FileText className="w-3.5 h-3.5 text-[#9fd9cf]" />
-                      {showImportTranscriptModal ? "Fermer l'import" : "Coller / Compacter un échange"}
+                      <span className="k-lab">{showImportTranscriptModal ? "Fermer l'import" : "Coller / Compacter un échange"}</span>
                     </button>
 
                     {engineState === "listening" && engineMode === "conference" ? (
@@ -7393,19 +6400,19 @@ export const Dashboard: React.FC = () => {
                         type="button"
                         onClick={handleStopConference}
                         title={t("conf.endHint")}
-                        className="px-4 py-2 rounded-full text-xs font-semibold flex items-center gap-2 bg-[#d9381e] hover:bg-[#b82e18] text-white shadow-[0_0_24px_rgba(217,56,30,0.55)] cursor-pointer transition"
+                        className="k-liquid k-liquid--sm flex items-center gap-2 cursor-pointer transition k-liquid--accent"
                       >
                         <Square className="w-3.5 h-3.5 fill-current" />
-                        {t("conf.end")}
+                        <span className="k-lab">{t("conf.end")}</span>
                       </button>
                     ) : (
                       <button
                         type="button"
                         onClick={handleStartConference}
-                        className={`px-4 py-2 rounded-full text-xs font-semibold flex items-center gap-2 cursor-pointer transition ${btnPrimary}`}
+                        className={`flex items-center gap-2 cursor-pointer transition ${btnPrimary}`}
                       >
                         <span className="w-2.5 h-2.5 rounded-full bg-[#ef5350] animate-pulse" />
-                        Démarrer une conférence
+                        <span className="k-lab">Démarrer une conférence</span>
                       </button>
                     )}
                   </div>
@@ -7434,7 +6441,7 @@ export const Dashboard: React.FC = () => {
                       {confParticipantsInput.map((sp) => (
                         <span
                           key={sp}
-                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border ${bgSubtle} ${textPrimary}`}
+                          className="k-note"
                         >
                           <span className="w-2 h-2 rounded-full bg-[#68bdb0]" />
                           {sp}
@@ -7456,11 +6463,11 @@ export const Dashboard: React.FC = () => {
                           value={newParticipantDraft}
                           onChange={(e) => setNewParticipantDraft(e.target.value)}
                           placeholder="+ Ajouter (ex: Alex)…"
-                          className={`w-36 px-2.5 py-1.5 rounded-full border text-xs focus:outline-none ${bgSubtle} ${textPrimary}`}
+                          className={`w-36 h-8 px-2.5 rounded-[9px] border text-xs focus:outline-none ${bgSubtle} ${textPrimary}`}
                         />
                         <button
                           type="submit"
-                          className={`px-2.5 py-1.5 rounded-full text-xs font-medium cursor-pointer ${btnSecondary}`}
+                          className={`cursor-pointer ${btnSecondary} k-aura--icon`}
                         >
                           <Plus className="w-3.5 h-3.5" />
                         </button>
@@ -7516,7 +6523,7 @@ export const Dashboard: React.FC = () => {
                       {voiceprints.map((vp) => (
                         <span
                           key={vp.speaker_name}
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10.5px] font-medium border ${bgCard} ${textPrimary}`}
+                          className="k-note"
                           title={`Empreinte vocale : F0=${vp.f0_hz} Hz • Centroïde=${vp.centroid_hz} Hz (${vp.sample_count} échantillon(s))`}
                         >
                           <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
@@ -7559,36 +6566,28 @@ export const Dashboard: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => handleAddConferenceBookmark()}
-                        className="px-3.5 py-1.5 rounded-full text-[11.5px] font-bold bg-[#ffca28] hover:bg-[#ffd54f] text-[#141413] shadow-[0_0_16px_rgba(255,202,40,0.45)] cursor-pointer transition flex items-center gap-1.5"
+                        className="k-liquid k-liquid--sm cursor-pointer transition flex items-center gap-1.5 k-liquid--accent"
                         title="Marquer ce moment comme Temps Fort (Raccourci : Alt+B ou bouton sur la pilule)"
                       >
-                        <span><InlineIcon icon={Star} size={12} />{bookmarkFlash || `Temps Fort (${shortcutLabel(settings.shortcut_conference_bookmark || "Alt+B")})`}</span>
+                        <InlineIcon icon={Star} size={12} /><span className="k-lab">{bookmarkFlash || `Temps Fort (${scShown(settings.shortcut_conference_bookmark)})`}</span>
                       </button>
 
                       <span className="text-[11px] text-white/80 ml-1">Qui parle :</span>
                       <button
                         type="button"
                         onClick={() => handleSetLiveSpeaker(null)}
-                        className={`px-3 py-1 rounded-full text-[11px] font-semibold cursor-pointer transition ${
-                          liveActiveSpeaker === null
-                            ? "bg-[#68bdb0] text-[#081311] shadow"
-                            : "bg-white/10 text-white/80 hover:bg-white/20"
-                        }`}
+                        className="k-liquid k-liquid--sm cursor-pointer transition" aria-pressed={liveActiveSpeaker === null}
                       >
-                        Auto (Voix F0)
+                        <span className="k-lab">Auto (Voix F0)</span>
                       </button>
                       {confParticipantsInput.map((sp) => (
                         <button
                           key={sp}
                           type="button"
                           onClick={() => handleSetLiveSpeaker(sp)}
-                          className={`px-3 py-1 rounded-full text-[11px] font-semibold cursor-pointer transition ${
-                            liveActiveSpeaker === sp
-                              ? "bg-white text-[#0c0d10] shadow"
-                              : "bg-white/10 text-white/80 hover:bg-white/20"
-                          }`}
+                          className="k-liquid k-liquid--sm cursor-pointer transition" aria-pressed={liveActiveSpeaker === sp}
                         >
-                          {sp}
+                          <span className="k-lab">{sp}</span>
                         </button>
                       ))}
                     </div>
@@ -7638,10 +6637,10 @@ export const Dashboard: React.FC = () => {
                       <div className="flex justify-end gap-2">
                         <button
                           type="submit"
-                          className={`px-4 py-2 rounded-full text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${btnPrimary}`}
+                          className={`px-4 py-2 text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${btnPrimary}`}
                         >
                           <Sparkles className="w-3.5 h-3.5" />
-                          Générer le Mode Compacté & Mode Entier
+                          <span className="k-lab">Générer le Mode Compacté & Mode Entier</span>
                         </button>
                       </div>
                     </form>
@@ -7703,7 +6702,7 @@ export const Dashboard: React.FC = () => {
                                 e.stopPropagation();
                                 handleDeleteConference(conf.id);
                               }}
-                              className={`p-1 rounded-lg hover:bg-[#c62828]/20 hover:text-[#ef5350] cursor-pointer ${textMuted}`}
+                              className={`k-aura k-aura--sm k-aura--icon k-aura--ghost cursor-pointer ${textMuted}`}
                               title="Supprimer la conférence"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
@@ -7715,7 +6714,7 @@ export const Dashboard: React.FC = () => {
                             {(conf.participants || []).map((p) => (
                               <span
                                 key={p}
-                                className={`text-[10px] px-2 py-0.5 rounded-full border ${bgSubtle} ${textSecondary}`}
+                                className="k-count"
                               >
                                 {p}
                               </span>
@@ -7776,27 +6775,16 @@ export const Dashboard: React.FC = () => {
                           </div>
 
                           {/* Mode Switcher Pill: Mode Compacté / Mode Entier / Côte-à-Côte */}
-                          <div className={`p-1 rounded-full flex items-center gap-1 border ${bgSubtle}`}>
-                            {[
-                              { id: "compacted", label: "Mode Compacté", icon: Sparkles },
-                              { id: "full", label: "Mode Entier", icon: ScrollText },
-                              { id: "split", label: "Côte-à-Côte", icon: Columns2 },
-                            ].map((m) => (
-                              <button
-                                key={m.id}
-                                type="button"
-                                onClick={() => setConfViewMode(m.id as "compacted" | "full" | "split")}
-                                className={`px-3 py-1.5 rounded-full text-xs font-semibold cursor-pointer transition ${
-                                  confViewMode === m.id
-                                    ? btnPrimary
-                                    : `${textSecondary} hover:text-white`
-                                }`}
-                              >
-                                <InlineIcon icon={m.icon} size={12} />
-                                {m.label}
-                              </button>
-                            ))}
-                          </div>
+                          <Segmented<"compacted" | "full" | "split">
+                            value={confViewMode}
+                            onChange={setConfViewMode}
+                            ariaLabel="Mode d'affichage"
+                            options={[
+                              { id: "compacted", label: "Mode Compacté", icon: <InlineIcon icon={Sparkles} size={12} /> },
+                              { id: "full", label: "Mode Entier", icon: <InlineIcon icon={ScrollText} size={12} /> },
+                              { id: "split", label: "Côte-à-Côte", icon: <InlineIcon icon={Columns2} size={12} /> },
+                            ]}
+                          />
                         </div>
 
                         {/* Interlocutors Bar (Click to Rename a Speaker across the entire conference) */}
@@ -7821,7 +6809,7 @@ export const Dashboard: React.FC = () => {
                                     onBlur={() =>
                                       handleRenameSpeakerInConference(activeConference, sp, renameSpeakerDraft)
                                     }
-                                    className={`w-28 px-2.5 py-0.5 rounded-full border border-[#68bdb0] text-xs focus:outline-none ${bgSubtle} ${textPrimary}`}
+                                    className={`w-28 px-2.5 py-0.5 rounded-[9px] border border-[#68bdb0] text-xs focus:outline-none ${bgSubtle} ${textPrimary}`}
                                   />
                                 </form>
                               ) : (
@@ -7832,11 +6820,11 @@ export const Dashboard: React.FC = () => {
                                     setRenamingSpeaker(sp);
                                     setRenameSpeakerDraft(sp);
                                   }}
-                                  className={`px-2.5 py-1 rounded-full text-[11px] font-medium border flex items-center gap-1.5 cursor-pointer transition hover:border-[#68bdb0] ${bgSubtle} ${textPrimary}`}
+                                  className="k-liquid k-liquid--sm flex items-center gap-1.5 cursor-pointer transition"
                                   title="Cliquer pour renommer cet interlocuteur dans toute la conférence"
                                 >
                                   <span className="w-1.5 h-1.5 rounded-full bg-[#68bdb0]" />
-                                  {sp}
+                                  <span className="k-lab">{sp}</span>
                                 </button>
                               )
                             )}
@@ -7849,15 +6837,15 @@ export const Dashboard: React.FC = () => {
                               onClick={() =>
                                 copyConferenceText(activeConference.compacted_summary, "compacted")
                               }
-                              className={`px-3 py-1.5 rounded-full text-[11px] font-medium flex items-center gap-1.5 cursor-pointer transition ${btnSecondary}`}
+                              className={`px-3 py-1.5 text-[11px] font-medium flex items-center gap-1.5 cursor-pointer transition ${btnSecondary}`}
                             >
                               {confCopiedBadge === "compacted" ? (
                                 <>
-                                  <Check className="w-3.5 h-3.5 text-[#81c784]" /> Compacté copié !
+                                  <Check className="w-3.5 h-3.5 text-[#81c784]" /> <span className="k-lab">Compacté copié !</span>
                                 </>
                               ) : (
                                 <>
-                                  <Copy className="w-3.5 h-3.5" /> Copier Mode Compacté
+                                  <Copy className="w-3.5 h-3.5" /> <span className="k-lab">Copier Mode Compacté</span>
                                 </>
                               )}
                             </button>
@@ -7866,15 +6854,15 @@ export const Dashboard: React.FC = () => {
                               onClick={() =>
                                 copyConferenceText(activeConference.full_transcript, "full")
                               }
-                              className={`px-3 py-1.5 rounded-full text-[11px] font-medium flex items-center gap-1.5 cursor-pointer transition ${btnSecondary}`}
+                              className={`px-3 py-1.5 text-[11px] font-medium flex items-center gap-1.5 cursor-pointer transition ${btnSecondary}`}
                             >
                               {confCopiedBadge === "full" ? (
                                 <>
-                                  <Check className="w-3.5 h-3.5 text-[#81c784]" /> Entier copié !
+                                  <Check className="w-3.5 h-3.5 text-[#81c784]" /> <span className="k-lab">Entier copié !</span>
                                 </>
                               ) : (
                                 <>
-                                  <Copy className="w-3.5 h-3.5" /> Copier Mode Entier
+                                  <Copy className="w-3.5 h-3.5" /> <span className="k-lab">Copier Mode Entier</span>
                                 </>
                               )}
                             </button>
@@ -7883,7 +6871,7 @@ export const Dashboard: React.FC = () => {
                                 type="button"
                                 disabled={enrichingConferenceId === activeConference.id}
                                 onClick={() => handleReconstructConference(activeConference.id)}
-                                className={`px-3 py-1.5 rounded-full text-[11px] font-medium flex items-center gap-1.5 cursor-pointer transition ${btnSecondary}`}
+                                className={`px-3 py-1.5 text-[11px] font-medium flex items-center gap-1.5 cursor-pointer transition ${btnSecondary}`}
                                 title="Retranscrire et recompacter l'enregistrement audio complet"
                               >
                                 <RefreshCw
@@ -7891,14 +6879,14 @@ export const Dashboard: React.FC = () => {
                                     enrichingConferenceId === activeConference.id ? "animate-spin" : ""
                                   }`}
                                 />
-                                Retranscrire l'audio
+                                <span className="k-lab">Retranscrire l'audio</span>
                               </button>
                             )}
                             <button
                               type="button"
                               disabled={enrichingConferenceId === activeConference.id}
                               onClick={() => handleEnrichConference(activeConference.id)}
-                              className={`px-3 py-1.5 rounded-full text-[11px] font-medium flex items-center gap-1.5 cursor-pointer transition ${btnSecondary}`}
+                              className={`px-3 py-1.5 text-[11px] font-medium flex items-center gap-1.5 cursor-pointer transition ${btnSecondary}`}
                               title="Affiner la synthèse compactée avec Gemini / IA"
                             >
                               <Sparkles
@@ -7906,27 +6894,9 @@ export const Dashboard: React.FC = () => {
                                   enrichingConferenceId === activeConference.id ? "animate-spin" : ""
                                 }`}
                               />
-                              {enrichingConferenceId === activeConference.id
+                              <span className="k-lab">{enrichingConferenceId === activeConference.id
                                 ? "Synthèse IA…"
-                                : "Affiner par IA"}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const srcText =
-                                  activeConference.compacted_summary ||
-                                  activeConference.full_transcript ||
-                                  "";
-                                if (!srcText) return;
-                                setPaRawInput(srcText);
-                                setActiveTab("prompt_architect");
-                                transformInPromptArchitect(srcText);
-                              }}
-                              className={`px-3 py-1.5 rounded-full text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer transition ${btnPrimary}`}
-                              title="Envoyer la synthèse de cette conférence dans Prompt Architect pour générer un Prompt IDE prêt à coller"
-                            >
-                              <Zap className="w-3.5 h-3.5" />
-                              Ouvrir dans Prompt Architect
+                                : "Affiner par IA"}</span>
                             </button>
                             <button
                               type="button"
@@ -7936,11 +6906,11 @@ export const Dashboard: React.FC = () => {
                                   handleExportConference(activeConference.id, exportConfFormat, false);
                                 }
                               }}
-                              className="px-3 py-1.5 rounded-full text-[11px] font-semibold flex items-center gap-1.5 bg-[#efefc9] hover:bg-white text-[#141413] cursor-pointer transition shadow-sm"
+                              className="k-liquid k-liquid--sm flex items-center gap-1.5 cursor-pointer transition k-liquid--accent"
                               title="Exporter la conférence en Markdown (.md), Texte (.txt), Sous-titres (.srt), CSV Excel (.csv), Rapport HTML/PDF (.html) ou JSON (.json)"
                             >
                               <FileText className="w-3.5 h-3.5" />
-                              Exporter (8 formats)
+                              <span className="k-lab">Exporter (8 formats)</span>
                             </button>
                           </div>
                         </div>
@@ -7964,7 +6934,7 @@ export const Dashboard: React.FC = () => {
                                         </strong>{" "}
                                         (actuellement identifié comme « {sug.target_speaker} ») ?
                                       </span>
-                                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#68bdb0]/20 text-[#9fd9cf] border border-[#68bdb0]/35 font-mono">
+                                      <span className="k-count">
                                         Confiance {Math.round((sug.confidence || 0.9) * 100)} %
                                       </span>
                                     </div>
@@ -7997,16 +6967,16 @@ export const Dashboard: React.FC = () => {
                                       />
                                       <button
                                         type="submit"
-                                        className="px-3 py-1 rounded-xl bg-[#efefc9] hover:bg-white text-[#141413] text-xs font-semibold cursor-pointer"
+                                        className="k-liquid k-liquid--sm cursor-pointer k-liquid--accent"
                                       >
-                                        Valider
+                                        <span className="k-lab">Valider</span>
                                       </button>
                                       <button
                                         type="button"
                                         onClick={() => setEditingSuggestionId(null)}
                                         className={`px-2.5 py-1 rounded-xl text-xs cursor-pointer ${btnSecondary}`}
                                       >
-                                        Annuler
+                                        <span className="k-lab">Annuler</span>
                                       </button>
                                     </form>
                                   ) : (
@@ -8021,10 +6991,10 @@ export const Dashboard: React.FC = () => {
                                             sug.cluster_id
                                           )
                                         }
-                                        className="px-3 py-1.5 rounded-xl bg-[#efefc9] hover:bg-white text-[#141413] text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition shadow-sm"
+                                        className="k-liquid k-liquid--sm flex items-center gap-1.5 cursor-pointer transition k-liquid--accent"
                                       >
                                         <Check className="w-3.5 h-3.5 text-emerald-700" />
-                                        <span>Confirmer « {sug.suggested_name} »</span>
+                                        <span className="k-lab">Confirmer « {sug.suggested_name} »</span>
                                       </button>
                                       <button
                                         type="button"
@@ -8035,7 +7005,7 @@ export const Dashboard: React.FC = () => {
                                         className={`px-2.5 py-1.5 rounded-xl text-xs font-medium cursor-pointer transition ${btnSecondary}`}
                                         title="Saisir un autre prénom pour cet interlocuteur"
                                       >
-                                        <InlineIcon icon={Pencil} size={12} />Autre nom
+                                        <InlineIcon icon={Pencil} size={12} /><span className="k-lab">Autre nom</span>
                                       </button>
                                       <button
                                         type="button"
@@ -8046,10 +7016,10 @@ export const Dashboard: React.FC = () => {
                                             sug.target_speaker
                                           )
                                         }
-                                        className="px-2.5 py-1.5 rounded-xl bg-white/8 hover:bg-white/15 text-xs text-[#9d9c98] hover:text-white cursor-pointer transition"
+                                        className="k-liquid k-liquid--sm cursor-pointer transition"
                                         title="Ignorer cette suggestion"
                                       >
-                                        Ignorer
+                                        <span className="k-lab">Ignorer</span>
                                       </button>
                                     </div>
                                   )}
@@ -8066,7 +7036,7 @@ export const Dashboard: React.FC = () => {
                               <div>
                                 <div className="text-xs font-semibold text-[#efefc9] flex items-center gap-2">
                                   <span><InlineIcon icon={Download} />Centre d'Export Multi-Formats de la Conférence</span>
-                                  <span className="text-[10.5px] px-2 py-0.5 rounded-full bg-white/10 text-[#9fd9cf] font-mono">
+                                  <span className="k-note">
                                     8 formats disponibles
                                   </span>
                                 </div>
@@ -8079,7 +7049,7 @@ export const Dashboard: React.FC = () => {
                                 onClick={() => setShowExportConfDrawer(false)}
                                 className={`text-xs px-2.5 py-1 rounded-lg cursor-pointer ${btnSecondary}`}
                               >
-                                Fermer ×
+                                <span className="k-lab">Fermer ×</span>
                               </button>
                             </div>
 
@@ -8233,11 +7203,11 @@ export const Dashboard: React.FC = () => {
                                 >
                                   {exportCopied ? (
                                     <>
-                                      <Check className="w-3.5 h-3.5 text-emerald-400" /> Copié !
+                                      <Check className="w-3.5 h-3.5 text-emerald-400" /> <span className="k-lab">Copié !</span>
                                     </>
                                   ) : (
                                     <>
-                                      <Copy className="w-3.5 h-3.5" /> Copier l'export
+                                      <Copy className="w-3.5 h-3.5" /> <span className="k-lab">Copier l'export</span>
                                     </>
                                   )}
                                 </button>
@@ -8257,9 +7227,9 @@ export const Dashboard: React.FC = () => {
                                       { sound: true }
                                     );
                                   }}
-                                  className="px-4 py-1.5 rounded-xl text-xs font-semibold bg-[#efefc9] hover:bg-white text-[#141413] flex items-center gap-1.5 cursor-pointer transition"
+                                  className="k-liquid k-liquid--sm flex items-center gap-1.5 cursor-pointer transition k-liquid--accent"
                                 >
-                                  <KaonaConfirmLabel>
+                                  <KaonaConfirmLabel className="k-lab">
                                     <Download className="w-3.5 h-3.5 shrink-0" />
                                     Télécharger ({exportedConfResult?.filename || exportConfFormat})
                                   </KaonaConfirmLabel>
@@ -8303,16 +7273,16 @@ export const Dashboard: React.FC = () => {
                                 onClick={() =>
                                   setConfLangView(lv.id as "original" | "translated" | "bilingual")
                                 }
-                                className={`px-2.5 py-1 rounded-full text-[11px] font-medium cursor-pointer transition ${
+                                className={`px-2.5 py-1 text-[11px] font-medium cursor-pointer transition ${
                                   confLangView === lv.id ? btnPrimary : btnSecondary
                                 }`}
                               >
                                 <InlineIcon icon={lv.icon} size={12} />
-                                {lv.label}
+                                <span className="k-lab">{lv.label}</span>
                               </button>
                             ))}
                             {(activeConference.segments || []).some((s) => s.translated_text) && (
-                              <span className="text-[10.5px] px-2 py-0.5 rounded-full bg-[#68bdb0]/15 text-[#9fd9cf] border border-[#68bdb0]/30 font-medium">
+                              <span className="k-state">
                                 {(activeConference.segments || []).filter((s) => s.translated_text).length}{" "}
                                 segment(s) traduit(s)
                               </span>
@@ -8323,7 +7293,7 @@ export const Dashboard: React.FC = () => {
                             <KaonaSelect
                               value={confTargetLang}
                               onChange={(e) => setConfTargetLang(e.target.value)}
-                              className={`px-2.5 py-1 rounded-full border text-[11px] font-medium ${bgCard} ${textPrimary}`}
+                              className={`px-2.5 py-1 rounded-[9px] border text-[11px] font-medium ${bgCard} ${textPrimary}`}
                             >
                               <option value="fr">FR · Traduire en Français</option>
                               <option value="en">EN · Traduire en Anglais</option>
@@ -8336,7 +7306,7 @@ export const Dashboard: React.FC = () => {
                               onClick={() =>
                                 handleTranslateConference(activeConference.id, confTargetLang)
                               }
-                              className={`px-3 py-1 rounded-full text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer transition ${btnSecondary}`}
+                              className={`px-3 py-1 text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer transition ${btnSecondary}`}
                               title="Traduire tous les segments et la synthèse de la conférence tout en conservant la version originale"
                             >
                               <RefreshCw
@@ -8344,9 +7314,9 @@ export const Dashboard: React.FC = () => {
                                   translatingConfId === activeConference.id ? "animate-spin" : ""
                                 }`}
                               />
-                              {translatingConfId === activeConference.id
+                              <span className="k-lab">{translatingConfId === activeConference.id
                                 ? "Traduction en cours…"
-                                : "Traduire la conférence"}
+                                : "Traduire la conférence"}</span>
                             </button>
                             {confTranslateError?.confId === activeConference.id && (
                               <span role="alert" className="basis-full text-[11px] text-red-400">
@@ -8403,10 +7373,10 @@ export const Dashboard: React.FC = () => {
                                   type="button"
                                   disabled={askingConfQa}
                                   onClick={() => handleAskConferenceQuestion(activeConference.id, preset.q)}
-                                  className={`px-2.5 py-1 rounded-full text-[10.5px] font-medium border cursor-pointer transition hover:border-[#68bdb0] ${bgCard} ${textSecondary}`}
+                                  className="k-liquid k-liquid--sm cursor-pointer transition"
                                 >
                                   <InlineIcon icon={preset.icon} size={12} />
-                                  {preset.label}
+                                  <span className="k-lab">{preset.label}</span>
                                 </button>
                               ))}
                             </div>
@@ -8431,7 +7401,7 @@ export const Dashboard: React.FC = () => {
                               disabled={askingConfQa || !confQaQuestion.trim()}
                               className={`px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer transition ${btnPrimary}`}
                             >
-                              {askingConfQa ? "Analyse IA…" : "Demander"}
+                              <span className="k-lab">{askingConfQa ? "Analyse IA…" : "Demander"}</span>
                             </button>
                           </form>
 
@@ -8454,9 +7424,9 @@ export const Dashboard: React.FC = () => {
                                       <button
                                         type="button"
                                         onClick={() => copyConferenceText(qa.answer, "compacted")}
-                                        className={`px-2 py-0.5 rounded-full text-[10px] border cursor-pointer ${btnSecondary}`}
+                                        className={`px-2 py-0.5 text-[10px] border cursor-pointer ${btnSecondary}`}
                                       >
-                                        Copier
+                                        <span className="k-lab">Copier</span>
                                       </button>
                                     </div>
                                   </div>
@@ -8477,7 +7447,7 @@ export const Dashboard: React.FC = () => {
                         <div className="flex items-center justify-between gap-2 flex-wrap">
                           <div>
                             <div className={`text-xs font-semibold flex items-center gap-1.5 ${textPrimary}`}>
-                              <FileText className="w-3.5 h-3.5 text-[#c4a8ff]" />
+                              <FileText className="w-3.5 h-3.5 text-(--kg-tint-ink)" />
                               <span>Notes hybrides (vos notes + citations de la transcription)</span>
                             </div>
                             <div className={`text-[11px] mt-0.5 ${textSecondary}`}>
@@ -8494,7 +7464,7 @@ export const Dashboard: React.FC = () => {
                               disabled={savingHumanNotes}
                               className={`px-3 py-1.5 rounded-xl text-xs font-medium cursor-pointer ${btnSecondary}`}
                             >
-                              {savingHumanNotes ? "…" : "Sauvegarder"}
+                              <span className="k-lab">{savingHumanNotes ? "…" : "Sauvegarder"}</span>
                             </button>
                             <button
                               type="button"
@@ -8505,12 +7475,12 @@ export const Dashboard: React.FC = () => {
                               {enrichingHybridNotes ? (
                                 <>
                                   <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                                  <span>Fusion IA…</span>
+                                  <span className="k-lab">Fusion IA…</span>
                                 </>
                               ) : (
                                 <>
                                   <Sparkles className="w-3.5 h-3.5" />
-                                  <span>Fusionner mes notes + IA</span>
+                                  <span className="k-lab">Fusionner mes notes + IA</span>
                                 </>
                               )}
                             </button>
@@ -8527,7 +7497,7 @@ export const Dashboard: React.FC = () => {
                             }
                           }}
                           placeholder="• Budget validé à 24k€&#10;• Relancer l'équipe mobile vendredi&#10;• Point de vigilance latence API…"
-                          className={`w-full p-3 rounded-xl border text-xs leading-relaxed focus:outline-none focus:border-[#c4a8ff]/50 ${bgSubtle} ${textPrimary}`}
+                          className={`w-full p-3 rounded-xl border text-xs leading-relaxed focus:outline-none focus:border-(--kg-tint)/50 ${bgSubtle} ${textPrimary}`}
                         />
 
                         {activeConference.granola_summary && (
@@ -8544,7 +7514,7 @@ export const Dashboard: React.FC = () => {
                                 }
                                 className={`px-2.5 py-1 rounded-lg text-[11px] border cursor-pointer ${btnSecondary}`}
                               >
-                                Copier
+                                <span className="k-lab">Copier</span>
                               </button>
                             </div>
                             <div className={`text-xs leading-relaxed whitespace-pre-wrap ${textPrimary}`}>
@@ -8592,9 +7562,9 @@ export const Dashboard: React.FC = () => {
                                   <button
                                     type="button"
                                     onClick={() => handleAddConferenceBookmark()}
-                                    className="px-3 py-1 rounded-lg bg-[#ffca28] hover:bg-[#ffd54f] text-[#141413] text-[11px] font-bold cursor-pointer transition"
+                                    className="k-liquid k-liquid--sm cursor-pointer transition k-liquid--accent"
                                   >
-                                    + Marquer ({shortcutLabel(settings.shortcut_conference_bookmark || "Alt+B")})
+                                    <span className="k-lab">+ Marquer ({scShown(settings.shortcut_conference_bookmark)})</span>
                                   </button>
                                 </div>
                               </div>
@@ -8602,7 +7572,7 @@ export const Dashboard: React.FC = () => {
                               {(activeConference.compacted_data?.bookmarks || []).length === 0 ? (
                                 <p className={`text-[11px] ${textSecondary}`}>
                                   Clique sur le bouton <strong>« Temps Fort »</strong> directement sur la pastille de conférence en direct (ou appuie sur{" "}
-                                  <code className="font-mono">{shortcutLabel(settings.shortcut_conference_bookmark || "Alt+B")}</code>) pour épingler un moment clé avec son horodatage audio.
+                                  <code className="font-mono">{scShown(settings.shortcut_conference_bookmark)}</code>) pour épingler un moment clé avec son horodatage audio.
                                 </p>
                               ) : (
                                 <div className="space-y-1.5">
@@ -8620,14 +7590,14 @@ export const Dashboard: React.FC = () => {
                                                 bm.timestamp_sec ?? bm.offset_sec ?? 0
                                               )
                                             }
-                                            className="px-2 py-0.5 rounded bg-[#ffca28]/20 hover:bg-[#ffca28]/35 text-[#ffca28] font-mono text-[10.5px] font-semibold cursor-pointer transition"
+                                            className="k-liquid k-liquid--sm cursor-pointer transition k-liquid--accent"
                                             title="Cliquer pour écouter ce moment dans l'enregistrement audio"
                                           >
-                                            ▶ [
+                                            <span className="k-lab">▶ [
                                             {bm.timestamp_label ||
                                               bm.timestamp ||
                                               formatSecMMSS(bm.timestamp_sec ?? bm.offset_sec ?? 0)}
-                                            ]
+                                            ]</span>
                                           </button>
                                           {(bm.created_at || bm.wall_clock) && (
                                             <span className={`text-[10px] font-mono ${textMuted}`}>
@@ -8669,7 +7639,7 @@ export const Dashboard: React.FC = () => {
                                     {(activeConference.compacted_data.topics || []).map((t) => (
                                       <span
                                         key={t}
-                                        className="text-[10px] px-2 py-0.5 rounded-full bg-[#68bdb0]/15 text-[#9fd9cf] border border-[#68bdb0]/30 font-medium"
+                                        className="k-note"
                                       >
                                         {t}
                                       </span>
@@ -8797,9 +7767,9 @@ export const Dashboard: React.FC = () => {
                                           "compacted"
                                         )
                                       }
-                                      className={`px-2.5 py-0.5 rounded-full text-[10.5px] border cursor-pointer ${btnSecondary}`}
+                                      className={`px-2.5 py-0.5 text-[10.5px] border cursor-pointer ${btnSecondary}`}
                                     >
-                                      Copier la synthèse traduite
+                                      <span className="k-lab">Copier la synthèse traduite</span>
                                     </button>
                                   </div>
                                   <div
@@ -8841,7 +7811,7 @@ export const Dashboard: React.FC = () => {
                                                 [{turn.speaker}]
                                               </span>
                                               {hasTrans && (
-                                                <span className="text-[9.5px] px-1.5 py-0.5 rounded-full bg-[#68bdb0]/20 text-[#9fd9cf] border border-[#68bdb0]/35 font-mono">
+                                                <span className="k-count">
                                                   {(turn.detected_lang || "ORIG").toUpperCase()} →{" "}
                                                   {(turn.translated_lang || "FR").toUpperCase()}
                                                 </span>
@@ -8851,11 +7821,11 @@ export const Dashboard: React.FC = () => {
                                               <button
                                                 type="button"
                                                 onClick={() => seekConferenceAudioTo(turn.start_sec || 0)}
-                                                className={`text-[10.5px] font-mono px-2 py-0.5 rounded-full border cursor-pointer hover:border-[#68bdb0] hover:text-[#9fd9cf] transition ${bgSubtle} ${textMuted}`}
+                                                className={`k-liquid k-liquid--sm cursor-pointer transition ${textMuted}`}
                                                 title="Cliquer pour écouter ce passage dans l'enregistrement audio"
                                               >
-                                                {turn.timestamp || formatSecMMSS(turn.start_sec || 0)}
-                                                {turnClock ? ` • ${turnClock}` : ""}
+                                                <span className="k-lab">{turn.timestamp || formatSecMMSS(turn.start_sec || 0)}
+                                                {turnClock ? ` • ${turnClock}` : ""}</span>
                                               </button>
                                             )}
                                           </div>
@@ -8896,11 +7866,11 @@ export const Dashboard: React.FC = () => {
                                 <button
                                   type="button"
                                   onClick={() => setConfSpeakerFilter("all")}
-                                  className={`px-2.5 py-1 rounded-full text-[11px] font-medium cursor-pointer transition ${
+                                  className={`px-2.5 py-1 text-[11px] font-medium cursor-pointer transition ${
                                     confSpeakerFilter === "all" ? btnPrimary : btnSecondary
                                   }`}
                                 >
-                                  Tous ({(activeConference.segments || []).length})
+                                  <span className="k-lab">Tous ({(activeConference.segments || []).length})</span>
                                 </button>
                                 {(activeConference.participants || []).map((sp) => {
                                   const count = (activeConference.segments || []).filter(
@@ -8911,11 +7881,11 @@ export const Dashboard: React.FC = () => {
                                       key={sp}
                                       type="button"
                                       onClick={() => setConfSpeakerFilter(sp)}
-                                      className={`px-2.5 py-1 rounded-full text-[11px] font-medium cursor-pointer transition ${
+                                      className={`px-2.5 py-1 text-[11px] font-medium cursor-pointer transition ${
                                         confSpeakerFilter === sp ? btnPrimary : btnSecondary
                                       }`}
                                     >
-                                      {sp} ({count})
+                                      <span className="k-lab">{sp} ({count})</span>
                                     </button>
                                   );
                                 })}
@@ -8926,7 +7896,7 @@ export const Dashboard: React.FC = () => {
                                   value={confSearchQuery}
                                   onChange={(e) => setConfSearchQuery(e.target.value)}
                                   placeholder="Rechercher un mot ou une heure (ex: 15:12)…"
-                                  className={`w-56 px-2.5 py-1 rounded-full border text-[11px] focus:outline-none focus:border-[#68bdb0] ${bgSubtle} ${textPrimary}`}
+                                  className={`w-56 px-2.5 py-1 rounded-[9px] border text-[11px] focus:outline-none focus:border-[#68bdb0] ${bgSubtle} ${textPrimary}`}
                                 />
                               </div>
                             </div>
@@ -8984,13 +7954,13 @@ export const Dashboard: React.FC = () => {
                                           onClick={() =>
                                             handleCycleSegmentSpeaker(activeConference, seg.id)
                                           }
-                                          className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#68bdb0]/20 text-[#9fd9cf] border border-[#68bdb0]/35 hover:bg-[#68bdb0]/30 cursor-pointer transition"
+                                          className="k-liquid k-liquid--sm cursor-pointer transition k-liquid--accent"
                                           title="Cliquer pour basculer l'interlocuteur de cette intervention"
                                         >
-                                          {seg.speaker}
+                                          <span className="k-lab">{seg.speaker}</span>
                                         </button>
                                         {hasTrans && (
-                                          <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-[#68bdb0]/15 text-[#9fd9cf] border border-[#68bdb0]/30">
+                                          <span className="k-count">
                                             {(seg.detected_lang || "ORIG").toUpperCase()} →{" "}
                                             {(seg.translated_lang || "FR").toUpperCase()}
                                           </span>
@@ -8998,16 +7968,16 @@ export const Dashboard: React.FC = () => {
                                         <button
                                           type="button"
                                           onClick={() => seekConferenceAudioTo(seg.start_sec)}
-                                          className={`px-2 py-0.5 rounded-full border text-[10.5px] font-mono flex items-center gap-1.5 cursor-pointer hover:border-[#68bdb0] hover:text-[#9fd9cf] transition ${bgCard} ${textMuted}`}
+                                          className={`k-liquid k-liquid--sm flex items-center gap-1.5 cursor-pointer transition ${textMuted}`}
                                           title="Cliquer pour écouter l'audio à cet instant exact"
                                         >
-                                          <span>
+                                          <span className="k-lab">
                                             {formatSecMMSS(seg.start_sec)} → {formatSecMMSS(seg.end_sec)}
                                           </span>
                                           {startClock && (
                                             <>
-                                              <span className="opacity-50">•</span>
-                                              <span className="text-[#9fd9cf] font-semibold">
+                                              <span className="k-lab opacity-50">•</span>
+                                              <span className="k-lab text-[#9fd9cf] font-semibold">
                                                 <InlineIcon icon={Clock} size={12} />{startClock}
                                                 {endClock && endClock !== startClock
                                                   ? ` → ${endClock}`
@@ -9042,18 +8012,18 @@ export const Dashboard: React.FC = () => {
                                           <button
                                             type="button"
                                             onClick={() => setEditingSegmentId(null)}
-                                            className={`px-3 py-1 rounded-full text-[11px] cursor-pointer ${btnSecondary}`}
+                                            className={`px-3 py-1 text-[11px] cursor-pointer ${btnSecondary}`}
                                           >
-                                            Annuler
+                                            <span className="k-lab">Annuler</span>
                                           </button>
                                           <button
                                             type="button"
                                             onClick={() =>
                                               handleSaveSegmentEdit(activeConference, seg.id)
                                             }
-                                            className={`px-3 py-1 rounded-full text-[11px] font-semibold cursor-pointer ${btnPrimary}`}
+                                            className={`px-3 py-1 text-[11px] font-semibold cursor-pointer ${btnPrimary}`}
                                           >
-                                            Enregistrer & Recompacter
+                                            <span className="k-lab">Enregistrer & Recompacter</span>
                                           </button>
                                         </div>
                                       </div>
@@ -9113,17 +8083,6 @@ export const Dashboard: React.FC = () => {
           {/* =========================================================
               TAB 3: DICTIONARY
              ========================================================= */}
-          {activeTab === "subtitles" && (
-            <SubtitleStudioTab
-              isDark={isDark}
-              bgCard={bgCard}
-              bgSubtle={bgSubtle}
-              textPrimary={textPrimary}
-              textSecondary={textSecondary}
-              btnPrimary={btnPrimary}
-              btnSecondary={btnSecondary}
-            />
-          )}
 
           {activeTab === "dictionary" && (
             <div className="max-w-4xl mx-auto space-y-6">
@@ -9136,7 +8095,7 @@ export const Dashboard: React.FC = () => {
                 </div>
                 <div className="flex items-center gap-2 flex-wrap">
                   {dictIoFlash && (
-                    <span className="text-xs font-medium text-emerald-300 px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/30">
+                    <span className="k-note k-note--ok">
                       {dictIoFlash}
                     </span>
                   )}
@@ -9152,21 +8111,21 @@ export const Dashboard: React.FC = () => {
                     onClick={() => dictImportRef.current?.click()}
                     className={`px-3 py-1.5 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer ${btnSecondary}`}
                   >
-                    <Upload className="w-3.5 h-3.5" /> Importer CSV / JSON
+                    <Upload className="w-3.5 h-3.5" /> <span className="k-lab">{t("io.importCsvJson")}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => handleExportDictionary("csv")}
                     className={`px-3 py-1.5 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer ${btnSecondary}`}
                   >
-                    <Download className="w-3.5 h-3.5" /> CSV
+                    <Download className="w-3.5 h-3.5" /> <span className="k-lab">CSV</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => handleExportDictionary("json")}
                     className={`px-3 py-1.5 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer ${btnSecondary}`}
                   >
-                    <Download className="w-3.5 h-3.5" /> JSON
+                    <Download className="w-3.5 h-3.5" /> <span className="k-lab">JSON</span>
                   </button>
                 </div>
               </div>
@@ -9177,43 +8136,42 @@ export const Dashboard: React.FC = () => {
               >
                 <div className="col-span-4">
                   <label className={`block text-[11px] font-medium mb-1 ${textSecondary}`}>
-                    Mot propre ou forme mal reconnue (ex: « Kona »)
+                    {t("dict.wordLabel")}
                   </label>
                   <input
                     type="text"
                     value={newWord}
                     onChange={(e) => setNewWord(e.target.value)}
-                    placeholder="Ex: Kaona Flow, Kona, Synplant…"
+                    placeholder={t("dict.wordPlaceholder")}
                     className={`w-full px-3 py-2 rounded-xl border text-xs focus:outline-none ${bgSubtle} ${textPrimary}`}
                   />
                 </div>
                 <div className="col-span-4">
                   <label className={`block text-[11px] font-medium mb-1 ${textSecondary}`}>
-                    Remplacement forcé (optionnel, ex: « Kaona »)
+                    {t("dict.replacementLabel")}
                   </label>
                   <input
                     type="text"
                     value={newReplacement}
                     onChange={(e) => setNewReplacement(e.target.value)}
-                    placeholder="Laisser vide si déjà bien orthographié"
+                    placeholder={t("dict.replacementPlaceholder")}
                     className={`w-full px-3 py-2 rounded-xl border text-xs focus:outline-none ${bgSubtle} ${textPrimary}`}
                   />
                 </div>
                 <div className="col-span-2">
                   <label className={`block text-[11px] font-medium mb-1 ${textSecondary}`}>
-                    Catégorie
+                    {t("dict.categoryLabel")}
                   </label>
                   <KaonaSelect
                     value={newCategory}
                     onChange={(e) => setNewCategory(e.target.value)}
                     className={`w-full px-3 py-2 rounded-xl border text-xs focus:outline-none ${bgSubtle} ${textPrimary}`}
                   >
-                    <option value="kaona">Kaona</option>
-                    <option value="uppwind">Uppwind</option>
-                    <option value="music">Musique & MAO</option>
-                    <option value="video_photo">Vidéo & Photo</option>
-                    <option value="tech">Tech & Serveur</option>
-                    <option value="personal">Perso & PoGO</option>
+                    {DICT_CATEGORIES.map((cat) => (
+                      <option key={cat.id} value={cat.id}>
+                        {dictCategoryLabel(cat.id)}
+                      </option>
+                    ))}
                   </KaonaSelect>
                 </div>
                 <div className="col-span-2">
@@ -9221,7 +8179,7 @@ export const Dashboard: React.FC = () => {
                     type="submit"
                     className={`w-full py-2 px-3 rounded-xl text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer ${btnPrimary}`}
                   >
-                    <Plus className="w-3.5 h-3.5" /> Ajouter
+                    <Plus className="w-3.5 h-3.5" /> <span className="k-lab">{t("dict.add")}</span>
                   </button>
                 </div>
               </form>
@@ -9233,7 +8191,7 @@ export const Dashboard: React.FC = () => {
                     type="text"
                     value={dictSearch}
                     onChange={(e) => setDictSearch(e.target.value)}
-                    placeholder="Rechercher un mot ou un remplacement (ex: Player, Kaona)…"
+                    placeholder={t("dict.searchPlaceholder")}
                     className={`w-full pl-8 pr-8 py-2 rounded-xl border text-xs focus:outline-none ${bgSubtle} ${textPrimary}`}
                   />
                   {dictSearch && (
@@ -9241,7 +8199,8 @@ export const Dashboard: React.FC = () => {
                       type="button"
                       onClick={() => setDictSearch("")}
                       className={`absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 rounded hover:bg-white/10 cursor-pointer ${textMuted}`}
-                      title="Effacer la recherche"
+                      title={t("dict.clearSearch")}
+                      aria-label={t("dict.clearSearch")}
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -9250,12 +8209,10 @@ export const Dashboard: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setDictOnlyReplacements((v) => !v)}
-                  className={`px-3 py-2 rounded-xl text-xs font-medium cursor-pointer transition border ${
-                    dictOnlyReplacements ? btnPrimary : `${bgCard} ${textSecondary} hover:opacity-90`
-                  }`}
-                  title="Afficher uniquement les mots qui renomment automatiquement un autre terme (→)"
+                  className={`${dictOnlyReplacements ? btnPrimary : btnSecondary}`}
+                  title={t("dict.onlyReplacementsHint")}
                 >
-                  Renommages (→) uniquement
+                  <span className="k-lab">{t("dict.onlyReplacements")}</span>
                 </button>
                 <span className={`text-xs font-mono px-2 ${textMuted}`}>
                   {filteredDictionary.length} / {dictionary.length}
@@ -9263,31 +8220,22 @@ export const Dashboard: React.FC = () => {
               </div>
 
               <div className="flex items-center gap-2 flex-wrap">
-                {[
-                  { id: "all", label: "Tous" },
-                  { id: "kaona", label: "Kaona" },
-                  { id: "uppwind", label: "Uppwind" },
-                  { id: "music", label: "Musique & MAO" },
-                  { id: "video_photo", label: "Vidéo & Photo" },
-                  { id: "tech", label: "Tech & Self-Hosted" },
-                  { id: "personal", label: "Perso & PoGO" },
-                  { id: "learned", label: "Appris / importés" },
-                ].map((cat) => (
+                {["all", ...DICT_CATEGORIES.map((c) => c.id), "learned"].map((id) => (
                   <button
-                    key={cat.id}
-                    onClick={() => setDictFilter(cat.id)}
-                    className={`px-3 py-1 rounded-full text-xs font-medium cursor-pointer transition ${
-                      dictFilter === cat.id ? btnPrimary : btnSecondary
+                    key={id}
+                    onClick={() => setDictFilter(id)}
+                    className={`px-3 py-1 text-xs font-medium cursor-pointer transition ${
+                      dictFilter === id ? btnPrimary : btnSecondary
                     }`}
                   >
-                    {cat.label}
+                    <span className="k-lab">{dictCategoryLabel(id)}</span>
                   </button>
                 ))}
               </div>
 
               {filteredDictionary.length === 0 ? (
                 <div className={`p-6 rounded-2xl border text-center text-xs ${bgCard} ${textMuted}`}>
-                  Aucun mot trouvé dans le dictionnaire pour « {dictSearch || dictFilter} ».
+                  {t("dict.empty", { query: dictSearch || dictCategoryLabel(dictFilter) })}
                 </div>
               ) : (
                 <div ref={dictListRef} className="grid grid-cols-3 gap-2.5">
@@ -9302,7 +8250,7 @@ export const Dashboard: React.FC = () => {
                           type="text"
                           value={editingDictWord}
                           onChange={(e) => setEditingDictWord(e.target.value)}
-                          placeholder="Mot dicté"
+                          placeholder={t("dict.editWordPlaceholder")}
                           autoFocus
                           className={`w-full px-2.5 py-1.5 rounded-lg border text-xs focus:outline-none ${bgSubtle} ${textPrimary}`}
                         />
@@ -9310,7 +8258,7 @@ export const Dashboard: React.FC = () => {
                           type="text"
                           value={editingDictReplacement}
                           onChange={(e) => setEditingDictReplacement(e.target.value)}
-                          placeholder="Remplacement (vide = aucun)"
+                          placeholder={t("dict.editReplacementPlaceholder")}
                           className={`w-full px-2.5 py-1.5 rounded-lg border text-xs font-mono focus:outline-none ${bgSubtle} ${textPrimary}`}
                         />
                         <div className="flex items-center gap-1.5">
@@ -9319,19 +8267,17 @@ export const Dashboard: React.FC = () => {
                             onChange={(e) => setEditingDictCategory(e.target.value)}
                             className={`flex-1 px-2 py-1 rounded-lg border text-[11px] focus:outline-none ${bgSubtle} ${textPrimary}`}
                           >
-                            <option value="kaona">Kaona</option>
-                            <option value="uppwind">Uppwind</option>
-                            <option value="music">Musique & MAO</option>
-                            <option value="video_photo">Vidéo & Photo</option>
-                            <option value="tech">Tech & Serveur</option>
-                            <option value="personal">Perso & PoGO</option>
-                            <option value="learned">Appris</option>
+                            {[...DICT_CATEGORIES.map((c) => c.id), "learned"].map((id) => (
+                              <option key={id} value={id}>
+                                {dictCategoryLabel(id, true)}
+                              </option>
+                            ))}
                           </KaonaSelect>
                           <button
                             type="submit"
                             className={`px-2.5 py-1 rounded-lg text-[11px] font-medium cursor-pointer flex items-center gap-1 ${btnPrimary}`}
                           >
-                            <Check className="w-3 h-3" /> OK
+                            <Check className="w-3 h-3" /> <span className="k-lab">OK</span>
                           </button>
                           <button
                             type="button"
@@ -9348,8 +8294,8 @@ export const Dashboard: React.FC = () => {
                         data-kcascade-key={item.id}
                         data-kaona-survol=""
                         onClick={() => handleStartEditDictionary(item)}
-                        className={`p-3 rounded-xl border flex items-center justify-between group cursor-pointer transition hover:border-[#c4a8ff]/40 ${bgCard}`}
-                        title="Cliquer pour modifier ce mot ou son remplacement"
+                        className={`p-3 rounded-xl border flex items-center justify-between group cursor-pointer transition hover:border-(--kg-tint)/40 ${bgCard}`}
+                        title={t("dict.editHint")}
                       >
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5 flex-wrap">
@@ -9365,8 +8311,10 @@ export const Dashboard: React.FC = () => {
                             )}
                           </div>
                           <div className={`flex items-center gap-2 mt-0.5 text-[10px] ${textMuted}`}>
-                            <span className="uppercase">{item.category}</span>
-                            {item.frequency_used > 0 && <span>• utilisé {item.frequency_used}×</span>}
+                            <span className="uppercase">{dictCategoryLabel(item.category, true)}</span>
+                            {item.frequency_used > 0 && (
+                              <span>• {t("dict.usedCount", { count: item.frequency_used })}</span>
+                            )}
                           </div>
                         </div>
                         <button
@@ -9376,7 +8324,8 @@ export const Dashboard: React.FC = () => {
                             handleDeleteDictionary(item.id, e.currentTarget);
                           }}
                           className={`opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-[#c62828]/20 hover:text-[#ef5350] transition cursor-pointer ${textMuted}`}
-                          title="Supprimer"
+                          title={t("dict.delete")}
+                          aria-label={t("dict.delete")}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -9402,7 +8351,7 @@ export const Dashboard: React.FC = () => {
                 </div>
                 <div className="flex items-center gap-2 flex-wrap">
                   {snipIoFlash && (
-                    <span className="text-xs font-medium text-emerald-300 px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/30">
+                    <span className="k-note k-note--ok">
                       {snipIoFlash}
                     </span>
                   )}
@@ -9418,21 +8367,21 @@ export const Dashboard: React.FC = () => {
                     onClick={() => snipImportRef.current?.click()}
                     className={`px-3 py-1.5 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer ${btnSecondary}`}
                   >
-                    <Upload className="w-3.5 h-3.5" /> Importer CSV / JSON
+                    <Upload className="w-3.5 h-3.5" /> <span className="k-lab">{t("io.importCsvJson")}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => handleExportSnippets("csv")}
                     className={`px-3 py-1.5 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer ${btnSecondary}`}
                   >
-                    <Download className="w-3.5 h-3.5" /> CSV
+                    <Download className="w-3.5 h-3.5" /> <span className="k-lab">CSV</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => handleExportSnippets("json")}
                     className={`px-3 py-1.5 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer ${btnSecondary}`}
                   >
-                    <Download className="w-3.5 h-3.5" /> JSON
+                    <Download className="w-3.5 h-3.5" /> <span className="k-lab">JSON</span>
                   </button>
                 </div>
               </div>
@@ -9470,7 +8419,7 @@ export const Dashboard: React.FC = () => {
                     type="submit"
                     className={`w-full py-2 px-3 rounded-xl text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer ${btnPrimary}`}
                   >
-                    <Plus className="w-3.5 h-3.5" /> Créer
+                    <Plus className="w-3.5 h-3.5" /> <span className="k-lab">Créer</span>
                   </button>
                 </div>
               </form>
@@ -9498,7 +8447,7 @@ export const Dashboard: React.FC = () => {
                     </div>
                     <button
                       onClick={(e) => handleDeleteSnippet(snip.id, e.currentTarget)}
-                      className={`p-1.5 rounded-lg hover:bg-[#c62828]/20 hover:text-[#ef5350] cursor-pointer ${textMuted}`}
+                      className={`k-aura k-aura--sm k-aura--icon k-aura--ghost cursor-pointer ${textMuted}`}
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -9525,7 +8474,7 @@ export const Dashboard: React.FC = () => {
                   onClick={() => setShowNewStyleForm((prev) => !prev)}
                   className={`px-3.5 py-2 rounded-xl text-xs font-medium flex items-center gap-1.5 cursor-pointer ${btnPrimary}`}
                 >
-                  <Plus className="w-3.5 h-3.5" /> Nouveau Mode / Style
+                  <Plus className="w-3.5 h-3.5" /> <span className="k-lab">Nouveau Mode / Style</span>
                 </button>
               </div>
 
@@ -9541,7 +8490,7 @@ export const Dashboard: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setShowNewStyleForm(false)}
-                      className={`p-1 rounded-lg cursor-pointer ${textMuted}`}
+                      className={`k-aura k-aura--sm k-aura--icon k-aura--ghost cursor-pointer ${textMuted}`}
                     >
                       <X className="w-4 h-4" />
                     </button>
@@ -9622,13 +8571,13 @@ export const Dashboard: React.FC = () => {
                       onClick={() => setShowNewStyleForm(false)}
                       className={`px-3 py-1.5 rounded-xl text-xs cursor-pointer ${btnSecondary}`}
                     >
-                      Annuler
+                      <span className="k-lab">Annuler</span>
                     </button>
                     <button
                       type="submit"
                       className={`px-4 py-1.5 rounded-xl text-xs font-medium cursor-pointer ${btnPrimary}`}
                     >
-                      Créer ce Style
+                      <span className="k-lab">Créer ce Style</span>
                     </button>
                   </div>
                 </form>
@@ -9648,16 +8597,16 @@ export const Dashboard: React.FC = () => {
                         <div>
                           <div className="flex items-center gap-2 flex-wrap">
                             <h3 className={`text-sm font-semibold ${textPrimary}`}>{prof.name}</h3>
-                            <span className={`text-[10px] px-2 py-0.5 rounded-md border font-mono ${bgSubtle} ${textSecondary}`}>
+                            <span className="k-count">
                               {prof.id}
                             </span>
                             {profLang && (
-                              <span className="text-[10px] px-2 py-0.5 rounded-full border border-[#68bdb0]/40 bg-[#68bdb0]/15 text-[#9fd9cf] font-mono">
+                              <span className="k-count">
                                 {profLang}
                               </span>
                             )}
                             {styleSavedFlash === prof.id && (
-                              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/40 bg-emerald-500/20 px-2.5 py-0.5 text-[10.5px] font-semibold text-emerald-200">
+                              <span className="k-state k-state--ok">
                                 <Check className="h-3 w-3" /> Enregistré & actif immédiatement !
                               </span>
                             )}
@@ -9676,13 +8625,13 @@ export const Dashboard: React.FC = () => {
                               }}
                               className={`px-3 py-1.5 rounded-xl text-xs cursor-pointer ${btnSecondary}`}
                             >
-                              Personnaliser
+                              <span className="k-lab">Personnaliser</span>
                             </button>
                             {isCustom && (
                               <button
                                 onClick={() => handleDeleteStyle(prof.id)}
                                 title="Supprimer ce style personnalisé"
-                                className={`p-1.5 rounded-xl hover:bg-[#c62828]/20 hover:text-[#ef5350] cursor-pointer ${textMuted}`}
+                                className={`k-aura k-aura--sm k-aura--icon k-aura--ghost cursor-pointer ${textMuted}`}
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
@@ -9694,13 +8643,13 @@ export const Dashboard: React.FC = () => {
                               onClick={() => handleSaveStyle(prof.id)}
                               className={`px-3 py-1.5 rounded-xl text-xs font-medium cursor-pointer ${btnPrimary}`}
                             >
-                              Enregistrer
+                              <span className="k-lab">Enregistrer</span>
                             </button>
                             <button
                               onClick={() => setEditingStyleId(null)}
                               className={`px-3 py-1.5 rounded-xl text-xs cursor-pointer ${btnSecondary}`}
                             >
-                              Annuler
+                              <span className="k-lab">Annuler</span>
                             </button>
                           </div>
                         )}
@@ -9813,7 +8762,7 @@ export const Dashboard: React.FC = () => {
                   }}
                   className={`px-3.5 py-2 rounded-xl text-xs font-medium flex items-center gap-1.5 cursor-pointer ${btnPrimary}`}
                 >
-                  <Plus className="w-3.5 h-3.5" /> {t("notes.new")}
+                  <Plus className="w-3.5 h-3.5" /> <span className="k-lab">{t("notes.new")}</span>
                 </button>
               </div>
 
@@ -9847,7 +8796,7 @@ export const Dashboard: React.FC = () => {
                             e.stopPropagation();
                             handleDeleteNote(n.id, e.currentTarget);
                           }}
-                          className={`p-1 rounded-lg hover:bg-[#c62828]/20 hover:text-[#ef5350] cursor-pointer ${textMuted}`}
+                          className={`k-aura k-aura--sm k-aura--icon k-aura--ghost cursor-pointer ${textMuted}`}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -9866,20 +8815,20 @@ export const Dashboard: React.FC = () => {
                       value={noteTitleDraft}
                       onChange={(e) => setNoteTitleDraft(e.target.value)}
                       placeholder="Titre de la note…"
-                      className={`flex-1 px-3 py-2 rounded-xl border text-xs font-medium focus:outline-none ${bgSubtle} ${textPrimary}`}
+                      className={`flex-1 h-8 px-3 rounded-xl border text-xs font-medium focus:outline-none ${bgSubtle} ${textPrimary}`}
                     />
                     <button
                       type="button"
                       onClick={() => navigator.clipboard.writeText(noteContentDraft)}
                       className={`px-3 py-2 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer ${btnSecondary}`}
                     >
-                      <Copy className="w-3.5 h-3.5" /> Copier
+                      <Copy className="w-3.5 h-3.5" /> <span className="k-lab">Copier</span>
                     </button>
                     <button
                       type="submit"
                       className={`px-4 py-2 rounded-xl text-xs font-medium cursor-pointer ${btnPrimary}`}
                     >
-                      Enregistrer
+                      <span className="k-lab">Enregistrer</span>
                     </button>
                   </div>
                   <textarea
@@ -9918,7 +8867,7 @@ export const Dashboard: React.FC = () => {
                       className={`px-3.5 py-2 rounded-xl text-xs font-medium flex items-center gap-2 cursor-pointer ${btnSecondary}`}
                     >
                       <RefreshCw className={`w-3.5 h-3.5 ${checkingUpdate ? "animate-spin" : ""}`} />
-                      <span>{t("settings.checkUpdate", { version: versionInfo.version })}</span>
+                      <span className="k-lab">{t("settings.checkUpdate", { version: versionInfo.version })}</span>
                     </button>
                   )}
                   <button
@@ -9926,66 +8875,28 @@ export const Dashboard: React.FC = () => {
                     onClick={() => setBugModalOpen(true)}
                     title={t("bug.btn")}
                     aria-label={t("bug.btn")}
-                    className={`px-3.5 py-2 rounded-xl text-xs font-medium flex items-center gap-2 cursor-pointer transition border ${
-                      isDark
-                        ? "border-white/10 hover:border-white/20 bg-white/[0.03] hover:bg-white/[0.07] text-zinc-300 hover:text-white"
-                        : "border-black/10 hover:border-black/20 bg-black/[0.03] hover:bg-black/[0.06] text-zinc-700 hover:text-zinc-950"
-                    }`}
+                    className={`k-liquid k-liquid--sm flex items-center gap-2 cursor-pointer transition `}
                   >
-                    <svg
-                      viewBox="0 0 16 16"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.4"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      className="w-3.5 h-3.5 shrink-0"
-                      aria-hidden="true"
-                    >
-                      <rect x="5" y="5.5" width="6" height="7" rx="3" />
-                      <path d="M6.5 5.2V4.3a1.5 1.5 0 0 1 3 0v.9" />
-                      <path d="M2.5 7.5H5M11 7.5h2.5M2.8 11.2 5 10.2M13.2 11.2 11 10.2M3 4.8l2.1 1.2M13 4.8l-2.1 1.2" />
-                    </svg>
-                    <span>{t("bug.btn")}</span>
+                    <Bug className="w-3.5 h-3.5 shrink-0" />
+                    <span className="k-lab">{t("bug.btn")}</span>
                   </button>
                 </div>
               </div>
 
-              {/* Clean Sub-Tab Navigation — s3·a3: the pill slides to the active tab (pill) */}
-              <div
-                ref={settingsTabsRef}
-                className={`p-1.5 rounded-2xl border flex items-center gap-1 flex-wrap ${bgCard} ${
-                  isDark ? "[--kpill-bg:rgba(196,168,255,0.2)]" : "[--kpill-bg:#14151a]"
-                } [--kpill-radius:12px]`}
-              >
-                {(
-                  [
-                    { id: "appearance" as const, icon: Sparkles, label: t("settings.tab.appearance") },
-                    { id: "audio" as const, icon: Mic, label: t("settings.tab.audio") },
-                    { id: "shortcuts" as const, icon: Zap, label: t("settings.tab.shortcuts") },
-                    { id: "voice_commands" as const, icon: Volume2, label: t("settings.tab.voice_commands") },
-                    { id: "account" as const, icon: KeyRound, label: t("settings.tab.account") },
-                  ] as const
-                ).map((tab) => {
-                  const Icon = tab.icon;
-                  const active = settingsSection === tab.id;
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => setSettingsSection(tab.id)}
-                      data-kpill-active={active ? "true" : undefined}
-                      aria-pressed={active}
-                      className={`px-3.5 py-2 rounded-xl text-xs font-medium flex items-center gap-2 transition-colors cursor-pointer ${
-                        active ? (isDark ? "text-[#f3f4f8]" : "text-white") : `${textSecondary} ${bgHoverRow}`
-                      }`}
-                    >
-                      <Icon className={`w-3.5 h-3.5 ${active && isDark ? "text-[#c4a8ff]" : ""}`} />
-                      <span>{tab.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
+              {/* Settings sections */}
+              <Segmented<SettingsSectionId>
+                className="k-seg--wide"
+                ariaLabel={t("nav.settings")}
+                value={settingsSection}
+                options={[
+                  { id: "appearance", icon: <Sparkles className="w-3.5 h-3.5" />, label: t("settings.tab.appearance") },
+                  { id: "audio", icon: <Mic className="w-3.5 h-3.5" />, label: t("settings.tab.audio") },
+                  { id: "shortcuts", icon: <Zap className="w-3.5 h-3.5" />, label: t("settings.tab.shortcuts") },
+                  { id: "voice_commands", icon: <Volume2 className="w-3.5 h-3.5" />, label: t("settings.tab.voice_commands") },
+                  { id: "account", icon: <KeyRound className="w-3.5 h-3.5" />, label: t("settings.tab.account") },
+                ]}
+                onChange={setSettingsSection}
+              />
 
               {/* ─── SECTION 1: APPEARANCE & LANGUAGE ─── */}
               {settingsSection === "appearance" && (
@@ -10015,7 +8926,7 @@ export const Dashboard: React.FC = () => {
                           <KaonaToggleCheckbox
                             checked={Boolean(settings.open_at_login)}
                             onChange={(e) => handleUpdateSetting("open_at_login", e.target.checked)}
-                            className="w-4 h-4 rounded cursor-pointer accent-[#c4a8ff] shrink-0"
+                            className="w-4 h-4 rounded cursor-pointer accent-(--kg-tint) shrink-0"
                           />
                           <span>{t("settings.pill.openAtLogin")}</span>
                         </label>
@@ -10029,7 +8940,7 @@ export const Dashboard: React.FC = () => {
                         <KaonaToggleCheckbox
                           checked={settings.start_minimized !== false}
                           onChange={(e) => handleUpdateSetting("start_minimized", e.target.checked)}
-                          className="w-4 h-4 rounded cursor-pointer accent-[#c4a8ff] shrink-0"
+                          className="w-4 h-4 rounded cursor-pointer accent-(--kg-tint) shrink-0"
                         />
                         <span>
                           {t("settings.startup.startMinimizedInSystemTray")}
@@ -10047,7 +8958,7 @@ export const Dashboard: React.FC = () => {
                             <KaonaToggleCheckbox
                               checked={windowPrefs.closeToBackground}
                               onChange={(e) => updateWindowPrefs({ closeToBackground: e.target.checked })}
-                              className="w-4 h-4 rounded cursor-pointer accent-[#c4a8ff] shrink-0"
+                              className="w-4 h-4 rounded cursor-pointer accent-(--kg-tint) shrink-0"
                             />
                             <span>{t("settings.window.closeToBackground")}</span>
                           </label>
@@ -10061,7 +8972,7 @@ export const Dashboard: React.FC = () => {
                               checked={windowPrefs.hideFromDockWhenMinimized && windowPrefs.trayAvailable}
                               disabled={!windowPrefs.trayAvailable}
                               onChange={(e) => updateWindowPrefs({ hideFromDockWhenMinimized: e.target.checked })}
-                              className="w-4 h-4 rounded cursor-pointer accent-[#c4a8ff] shrink-0"
+                              className="w-4 h-4 rounded cursor-pointer accent-(--kg-tint) shrink-0"
                             />
                             <span>{t(IS_MAC ? "settings.window.hideDockMac" : "settings.window.hideTaskbar")}</span>
                           </label>
@@ -10091,25 +9002,21 @@ export const Dashboard: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setUiLanguage("auto")}
-                        className={`px-3.5 py-2 rounded-xl border text-xs font-medium flex items-center gap-2 transition cursor-pointer ${
-                          uiLanguageSetting === "auto"
-                            ? "border-[#c4a8ff]/60 bg-[#c4a8ff]/15 text-[#f3f4f8]"
-                            : `${bgSubtle} ${textPrimary} ${bgHoverRow}`
-                        }`}
+                        className="k-liquid k-liquid--sm flex items-center gap-2 transition cursor-pointer" aria-pressed={uiLanguageSetting === "auto"}
                       >
                         <Globe className="w-3.5 h-3.5 shrink-0" />
-                        <span>
+                        <span className="k-lab">
                           {t("settings.lang.auto", {
                             detected: getLanguageOption(detectedSystemLang).nativeName,
                           })}
                         </span>
                         {uiLanguageSetting === "auto" && (
-                          <Check className="w-3.5 h-3.5 text-[#c4a8ff]" />
+                          <Check className={`w-3.5 h-3.5 ${isDark ? "text-(--kg-tint-ink)" : "text-[#6d28d9]"}`} />
                         )}
                       </button>
                     </div>
 
-                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
+                    <div className="grid grid-cols-3 min-[1700px]:grid-cols-5 auto-rows-fr gap-2">
                       {UI_LANGUAGES.map((opt) => {
                         const isSelected =
                           uiLanguageSetting === opt.code ||
@@ -10120,10 +9027,10 @@ export const Dashboard: React.FC = () => {
                             key={opt.code}
                             type="button"
                             onClick={() => setUiLanguage(opt.code as UiLanguageSetting)}
-                            className={`px-3 py-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition cursor-pointer ${
+                            className={`px-3 py-2.5 min-h-[54px] rounded-xl border text-left flex items-center justify-between gap-2 transition cursor-pointer ${
                               isExplicit
                                 ? isDark
-                                  ? "border-[#c4a8ff]/65 bg-[#c4a8ff]/15 text-[#f3f4f8]"
+                                  ? "border-(--kg-tint)/65 bg-(--kg-tint)/15 text-[#f3f4f8]"
                                   : "border-[#14151a] bg-[#14151a]/5 text-[#14151a]"
                                 : isSelected
                                 ? isDark
@@ -10133,11 +9040,8 @@ export const Dashboard: React.FC = () => {
                             }`}
                           >
                             <div className="flex items-center gap-2 min-w-0">
-                              <span
-                                className="w-7 h-5 shrink-0 rounded-md border border-current/20 text-[10px] font-semibold uppercase tracking-wide flex items-center justify-center opacity-80"
-                                aria-hidden="true"
-                              >
-                                {opt.code}
+                              <span className="w-[30px] h-5 shrink-0 rounded-[4px] overflow-hidden ring-1 ring-current/20 flex">
+                                <LanguageFlag code={opt.code} className="w-full h-full block" />
                               </span>
                               <div className="min-w-0">
                                 <div className="text-xs font-semibold truncate">
@@ -10151,7 +9055,7 @@ export const Dashboard: React.FC = () => {
                             {isSelected && (
                               <Check
                                 className={`w-3.5 h-3.5 shrink-0 ${
-                                  isExplicit ? "text-[#c4a8ff]" : "text-[#68bdb0]"
+                                  isExplicit ? "text-(--kg-tint-ink)" : "text-[#68bdb0]"
                                 }`}
                               />
                             )}
@@ -10179,67 +9083,77 @@ export const Dashboard: React.FC = () => {
                           <button
                             key={th.id}
                             type="button"
+                            aria-pressed={active}
                             onClick={(e) => {
-                              // s3·b1 — the new theme opens in a circle from the card (themeRipple).
+                              // The new theme opens in a circle from the card (themeRipple).
                               if (th.id === kaonaTheme) return;
                               kaonaThemeRipple(e.currentTarget, () => selectKaonaTheme(th.id), th.swatchBg);
                             }}
-                            className={`p-3 rounded-xl border text-left flex items-center justify-between gap-2.5 transition cursor-pointer ${
-                              active
-                                ? isDark
-                                  ? "border-[#c4a8ff]/65 bg-[#c4a8ff]/15"
-                                  : "border-[#14151a] bg-black/[0.04]"
-                                : `${bgSubtle} ${bgHoverRow}`
-                            }`}
+                            className="k-liquid k-opt cursor-pointer"
                           >
-                            <div className="flex items-center gap-2.5 min-w-0">
-                              <span
-                                className="w-7 h-7 rounded-lg border border-white/15 shrink-0 flex items-center justify-center shadow-inner"
-                                style={{ backgroundColor: th.swatchBg }}
-                              >
-                                <span
-                                  className="w-2.5 h-2.5 rounded-full"
-                                  style={{ backgroundColor: th.swatchAccent }}
-                                />
-                              </span>
-                              <div className="min-w-0">
-                                <div className={`text-xs font-semibold truncate ${textPrimary}`}>
+                            <span className="k-lab">
+                              <ThemePreview colors={th.preview} className="k-themeprev" />
+                              <span className="min-w-0 text-left">
+                                <span className="block text-xs font-medium">
                                   {t(`theme.${th.i18nKey}.label` as TranslationKey)}
-                                </div>
-                                <div className={`text-[10.5px] truncate ${textSecondary}`}>
+                                </span>
+                                <span className={`block text-[10.5px] ${textSecondary}`}>
                                   {t(`theme.${th.i18nKey}.desc` as TranslationKey)}
-                                </div>
-                              </div>
-                            </div>
-                            {active && (
-                              <Check className="w-3.5 h-3.5 text-[#c4a8ff] shrink-0" />
-                            )}
+                                </span>
+                              </span>
+                            </span>
                           </button>
                         );
                       })}
                     </div>
 
-                    {/* Living Cover Ambient Halo (Moved from top-right window bar) */}
+                    {/* Accent colour: independent of the theme, drives the app tint everywhere. */}
+                    <div className="pt-3.5 border-t border-white/10 space-y-2.5">
+                      <div>
+                        <div className={`text-xs font-semibold ${textPrimary}`}>{t("settings.accent.title")}</div>
+                        <div className={`text-[11px] ${textSecondary}`}>{t("settings.accent.desc")}</div>
+                      </div>
+                      <div className="k-accent-row" role="radiogroup" aria-label={t("settings.accent.title")}>
+                        {ACCENT_CHOICES.map((c) => (
+                          <button
+                            key={c.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={accentHex === c.hex}
+                            aria-label={t(c.labelKey)}
+                            title={t(c.labelKey)}
+                            className="k-accent-dot"
+                            style={c.hex ? ({ "--dot": c.hex } as React.CSSProperties) : undefined}
+                            onClick={() => {
+                              setAccentHex(c.hex);
+                              setAccentColor(c.hex);
+                            }}
+                          />
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Animated background: off until the user turns it on. */}
                     <div
                       className={`pt-3.5 border-t flex items-center justify-between gap-4 ${
-                        isDark ? "border-white/10" : "border-black/10"
+                        isDark ? "border-white/10" : "border-white/10"
                       }`}
                     >
                       <div className="flex items-center gap-3">
-                        <div className="w-8 h-8 rounded-xl bg-[#c4a8ff]/15 border border-[#c4a8ff]/30 flex items-center justify-center text-[#c4a8ff] shrink-0">
+                        <div className="w-8 h-8 rounded-xl bg-(--kg-tint)/15 border border-(--kg-tint)/30 flex items-center justify-center text-(--kg-tint-ink) shrink-0">
                           <Sparkles className="w-4 h-4" />
                         </div>
                         <div>
                           <div className={`text-xs font-semibold ${textPrimary}`}>
-                            {t("settings.livingCover.title")}
+                            {t("settings.animBg.title")}
                           </div>
                           <div className={`text-[11px] ${textSecondary}`}>
-                            {t("settings.livingCover.desc")}
+                            {t("settings.animBg.desc")}
                           </div>
                         </div>
                       </div>
                       <KaonaToggleCheckbox
-                        aria-label={t("settings.livingCover.title")}
+                        aria-label={t("settings.animBg.title")}
                         checked={livingCoverOn}
                         onChange={toggleLivingCover}
                       />
@@ -10248,10 +9162,10 @@ export const Dashboard: React.FC = () => {
                     {/* Interface Sounds (Kaona Kit 1.3.0, `KaonaSons.reglages`): the master switch, one switch per type, the dictation cues */}
                     <div
                       className={`pt-3.5 border-t flex items-start gap-3 ${
-                        isDark ? "border-white/10" : "border-black/10"
+                        isDark ? "border-white/10" : "border-white/10"
                       }`}
                     >
-                      <div className="w-8 h-8 rounded-xl bg-[#8fd3ff]/15 border border-[#8fd3ff]/30 flex items-center justify-center text-[#8fd3ff] shrink-0">
+                      <div className="w-8 h-8 rounded-xl bg-(--kg-tint)/15 border border-(--kg-tint)/30 flex items-center justify-center text-(--kg-tint-ink) shrink-0">
                         {soundsEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
                       </div>
                       <KaonaSoundSettings
@@ -10282,11 +9196,11 @@ export const Dashboard: React.FC = () => {
                     {/* Reduce Animations (`html.kaona-calm`) */}
                     <div
                       className={`pt-3.5 border-t flex items-center justify-between gap-4 ${
-                        isDark ? "border-white/10" : "border-black/10"
+                        isDark ? "border-white/10" : "border-white/10"
                       }`}
                     >
                       <div className="flex items-center gap-3">
-                        <div className="w-8 h-8 rounded-xl bg-white/[0.06] border border-white/15 flex items-center justify-center text-[#c4a8ff] shrink-0">
+                        <div className="w-8 h-8 rounded-xl bg-white/[0.06] border border-white/15 flex items-center justify-center text-(--kg-tint-ink) shrink-0">
                           <Moon className="w-4 h-4" />
                         </div>
                         <div>
@@ -10328,8 +9242,8 @@ export const Dashboard: React.FC = () => {
                         }}
                         className={`px-3 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1.5 cursor-pointer transition ${btnSecondary}`}
                       >
-                        <RotateCcw className="w-3.5 h-3.5 text-[#c4a8ff]" />
-                        <span>
+                        <RotateCcw className="w-3.5 h-3.5 text-(--kg-tint-ink)" />
+                        <span className="k-lab">
                           {pillResetFlash ? t("settings.pill.resetDone") : t("settings.pill.resetPos")}
                         </span>
                       </button>
@@ -10343,7 +9257,7 @@ export const Dashboard: React.FC = () => {
                           checked={settings.show_pill_in_dictation !== false && !settings.streamer_discreet_mode}
                           disabled={Boolean(settings.streamer_discreet_mode)}
                           onChange={(e) => handleUpdateSetting("show_pill_in_dictation", e.target.checked)}
-                          className="w-4 h-4 rounded cursor-pointer accent-[#c4a8ff]"
+                          className="w-4 h-4 rounded cursor-pointer accent-(--kg-tint)"
                         />
                         <span>{t("settings.pill.inDictation")}</span>
                       </label>
@@ -10372,7 +9286,7 @@ export const Dashboard: React.FC = () => {
                               }),
                             }).catch(() => {});
                           }}
-                          className="w-4 h-4 rounded cursor-pointer accent-[#c4a8ff]"
+                          className="w-4 h-4 rounded cursor-pointer accent-(--kg-tint)"
                         />
                         <span>{t("settings.pill.outsideDictation")}</span>
                       </label>
@@ -10384,7 +9298,7 @@ export const Dashboard: React.FC = () => {
                           checked={settings.show_pill_in_conference !== false && !settings.streamer_discreet_mode}
                           disabled={Boolean(settings.streamer_discreet_mode)}
                           onChange={(e) => handleUpdateSetting("show_pill_in_conference", e.target.checked)}
-                          className="w-4 h-4 rounded cursor-pointer accent-[#c4a8ff]"
+                          className="w-4 h-4 rounded cursor-pointer accent-(--kg-tint)"
                         />
                         <span>{t("settings.pill.inConference")}</span>
                       </label>
@@ -10397,7 +9311,7 @@ export const Dashboard: React.FC = () => {
                         <KaonaToggleCheckbox
                           checked={Boolean(settings.streamer_discreet_mode)}
                           onChange={(e) => handleUpdateSetting("streamer_discreet_mode", e.target.checked)}
-                          className="w-4 h-4 rounded cursor-pointer accent-[#c4a8ff]"
+                          className="w-4 h-4 rounded cursor-pointer accent-(--kg-tint)"
                         />
                         <span>{t("settings.pill.streamerMode")}</span>
                       </label>
@@ -10411,7 +9325,7 @@ export const Dashboard: React.FC = () => {
                             handleUpdateSetting("hide_pill_in_screen_capture", e.target.checked);
                             window.kaonaElectron?.setPillCaptureProtection?.(e.target.checked);
                           }}
-                          className="w-4 h-4 rounded cursor-pointer accent-[#c4a8ff]"
+                          className="w-4 h-4 rounded cursor-pointer accent-(--kg-tint)"
                         />
                         <span>{t("settings.pill.hideCapture")}</span>
                       </label>
@@ -10424,7 +9338,7 @@ export const Dashboard: React.FC = () => {
                         <KaonaToggleCheckbox
                           checked={settings.live_pill_streaming !== false}
                           onChange={(e) => handleUpdateSetting("live_pill_streaming", e.target.checked)}
-                          className="w-4 h-4 rounded cursor-pointer accent-[#c4a8ff]"
+                          className="w-4 h-4 rounded cursor-pointer accent-(--kg-tint)"
                         />
                         <span>Aperçu des mots en temps réel dans la Pilule pendant la dictée (~0,9 s)</span>
                       </label>
@@ -10437,7 +9351,7 @@ export const Dashboard: React.FC = () => {
                         <KaonaToggleCheckbox
                           checked={Boolean(settings.live_cursor_typing)}
                           onChange={(e) => handleUpdateSetting("live_cursor_typing", e.target.checked)}
-                          className="w-4 h-4 mt-0.5 rounded cursor-pointer accent-[#c4a8ff] shrink-0"
+                          className="w-4 h-4 mt-0.5 rounded cursor-pointer accent-(--kg-tint) shrink-0"
                         />
                         <div className="space-y-0.5">
                           <div className="font-semibold">{t("settings.options.liveCursorTyping")}</div>
@@ -10488,8 +9402,8 @@ export const Dashboard: React.FC = () => {
                       onClick={() => setOnboardingOpen(true)}
                       className={`px-3.5 py-2 rounded-xl text-xs font-medium flex items-center gap-1.5 cursor-pointer ${btnSecondary}`}
                     >
-                      <Sparkles className="w-3.5 h-3.5 text-[#c4a8ff]" />
-                      <span>Revoir le guide de bienvenue</span>
+                      <Sparkles className="w-3.5 h-3.5 text-(--kg-tint-ink)" />
+                      <span className="k-lab">Revoir le guide de bienvenue</span>
                     </button>
                   </div>
                 </div>
@@ -10518,7 +9432,7 @@ export const Dashboard: React.FC = () => {
                         className={`px-3 py-1.5 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer ${btnSecondary}`}
                       >
                         <RefreshCw className="w-3.5 h-3.5" />
-                        <span>{t("settings.audio.refresh")}</span>
+                        <span className="k-lab">{t("settings.audio.refresh")}</span>
                       </button>
                     </div>
 
@@ -10560,7 +9474,7 @@ export const Dashboard: React.FC = () => {
 
                     <div
                       className={`grid grid-cols-1 md:grid-cols-12 gap-3 items-center pt-3 border-t ${
-                        isDark ? "border-white/10" : "border-black/10"
+                        isDark ? "border-white/10" : "border-white/10"
                       }`}
                     >
                       <div className="md:col-span-7">
@@ -10604,7 +9518,7 @@ export const Dashboard: React.FC = () => {
                             }}
                             className={`px-2.5 py-1.5 rounded-xl text-[11px] cursor-pointer shrink-0 ${btnSecondary}`}
                           >
-                            {t("settings.audio.unload")}
+                            <span className="k-lab">{t("settings.audio.unload")}</span>
                           </button>
                         ) : (
                           <button
@@ -10615,7 +9529,7 @@ export const Dashboard: React.FC = () => {
                             }}
                             className={`px-2.5 py-1.5 rounded-xl text-[11px] cursor-pointer shrink-0 ${btnPrimary}`}
                           >
-                            {t("settings.audio.preload")}
+                            <span className="k-lab">{t("settings.audio.preload")}</span>
                           </button>
                         )}
                       </div>
@@ -10627,7 +9541,7 @@ export const Dashboard: React.FC = () => {
                     <h3 className={`text-sm font-semibold ${textPrimary}`}>
                       {t("settings.pipeline.title")}
                     </h3>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="grid grid-cols-1 min-[1360px]:grid-cols-3 gap-3">
                       <div>
                         <label className={`block text-[11px] font-medium mb-1 ${textSecondary}`}>
                           {t("settings.pipeline.dictLang")}
@@ -10703,7 +9617,7 @@ export const Dashboard: React.FC = () => {
                         <KaonaToggleCheckbox
                           checked={Boolean(settings.live_cursor_typing)}
                           onChange={(e) => handleUpdateSetting("live_cursor_typing", e.target.checked)}
-                          className="w-4 h-4 mt-0.5 rounded cursor-pointer accent-[#c4a8ff] shrink-0"
+                          className="w-4 h-4 mt-0.5 rounded cursor-pointer accent-(--kg-tint) shrink-0"
                         />
                         <div className="space-y-0.5">
                           <div className="font-semibold">{t("settings.options.liveCursorTyping")}</div>
@@ -10719,7 +9633,7 @@ export const Dashboard: React.FC = () => {
                         <KaonaToggleCheckbox
                           checked={settings.resolve_backtracking !== false}
                           onChange={(e) => handleUpdateSetting("resolve_backtracking", e.target.checked)}
-                          className="w-4 h-4 rounded cursor-pointer accent-[#c4a8ff] shrink-0"
+                          className="w-4 h-4 rounded cursor-pointer accent-(--kg-tint) shrink-0"
                         />
                         <span className="font-medium">{t("settings.options.selfRepair")}</span>
                       </label>
@@ -10730,7 +9644,7 @@ export const Dashboard: React.FC = () => {
                         <KaonaToggleCheckbox
                           checked={settings.detect_intonation !== false}
                           onChange={(e) => handleUpdateSetting("detect_intonation", e.target.checked)}
-                          className="w-4 h-4 rounded cursor-pointer accent-[#c4a8ff]"
+                          className="w-4 h-4 rounded cursor-pointer accent-(--kg-tint)"
                         />
                         <span>{t("settings.options.intonation")}</span>
                       </label>
@@ -10741,7 +9655,7 @@ export const Dashboard: React.FC = () => {
                         <KaonaToggleCheckbox
                           checked={settings.tap_ptt_to_toggle !== false}
                           onChange={(e) => handleUpdateSetting("tap_ptt_to_toggle", e.target.checked)}
-                          className="w-4 h-4 rounded cursor-pointer accent-[#c4a8ff]"
+                          className="w-4 h-4 rounded cursor-pointer accent-(--kg-tint)"
                         />
                         <span>{t("settings.options.tapToggle")}</span>
                       </label>
@@ -10754,7 +9668,7 @@ export const Dashboard: React.FC = () => {
                           onChange={(e) =>
                             handleUpdateSetting("unfocused_floating_notepad", e.target.checked)
                           }
-                          className="w-4 h-4 rounded cursor-pointer accent-[#c4a8ff]"
+                          className="w-4 h-4 rounded cursor-pointer accent-(--kg-tint)"
                         />
                         <span>{t("settings.options.floatingNotepad")}</span>
                       </label>
@@ -10765,7 +9679,7 @@ export const Dashboard: React.FC = () => {
                         <KaonaToggleCheckbox
                           checked={settings.auto_detect_calls !== false}
                           onChange={(e) => handleUpdateSetting("auto_detect_calls", e.target.checked)}
-                          className="w-4 h-4 rounded cursor-pointer accent-[#c4a8ff]"
+                          className="w-4 h-4 rounded cursor-pointer accent-(--kg-tint)"
                         />
                         <span>{t("settings.options.autoDetectCalls")}</span>
                       </label>
@@ -10778,7 +9692,7 @@ export const Dashboard: React.FC = () => {
                         <KaonaToggleCheckbox
                           checked={Boolean(settings.whispering_mode)}
                           onChange={(e) => handleUpdateSetting("whispering_mode", e.target.checked)}
-                          className="w-4 h-4 rounded cursor-pointer accent-[#c4a8ff]"
+                          className="w-4 h-4 rounded cursor-pointer accent-(--kg-tint)"
                         />
                         <span>{t("settings.options.whisperMode")}</span>
                       </label>
@@ -10792,7 +9706,7 @@ export const Dashboard: React.FC = () => {
                           <KaonaToggleCheckbox
                             checked={Boolean(settings.auto_duck_audio)}
                             onChange={(e) => handleUpdateSetting("auto_duck_audio", e.target.checked)}
-                            className="w-4 h-4 rounded cursor-pointer shrink-0 accent-[#c4a8ff]"
+                            className="w-4 h-4 rounded cursor-pointer shrink-0 accent-(--kg-tint)"
                           />
                           <span className="truncate">{t("settings.options.autoDuck")}</span>
                         </label>
@@ -10815,7 +9729,7 @@ export const Dashboard: React.FC = () => {
 
                     <div
                       className={`pt-3 border-t grid grid-cols-1 sm:grid-cols-3 gap-3 items-end ${
-                        isDark ? "border-white/10" : "border-black/10"
+                        isDark ? "border-white/10" : "border-white/10"
                       }`}
                     >
                       <div>
@@ -10865,7 +9779,7 @@ export const Dashboard: React.FC = () => {
                           onChange={(e) =>
                             handleUpdateSetting("voice_translation_commands", e.target.checked)
                           }
-                          className="w-4 h-4 rounded cursor-pointer shrink-0 accent-[#c4a8ff]"
+                          className="w-4 h-4 rounded cursor-pointer shrink-0 accent-(--kg-tint)"
                         />
                         <span className="truncate">{t("settings.options.voiceTransCmds")}</span>
                       </label>
@@ -10877,7 +9791,7 @@ export const Dashboard: React.FC = () => {
                     <div className="flex items-center justify-between flex-wrap gap-2">
                       <div>
                         <h3 className={`text-sm font-semibold flex items-center gap-2 ${textPrimary}`}>
-                          <Cpu className="w-4 h-4 text-[#c4a8ff]" />
+                          <Cpu className="w-4 h-4 text-(--kg-tint-ink)" />
                           <span>{t("settings.vram.title")}</span>
                         </h3>
                         <p className={`text-xs mt-0.5 ${textSecondary}`}>
@@ -10894,7 +9808,7 @@ export const Dashboard: React.FC = () => {
                         }}
                         className={`px-3 py-1.5 rounded-xl text-xs font-medium cursor-pointer ${btnSecondary}`}
                       >
-                        {vramFreedFlash ? t("settings.vram.freed") : t("settings.vram.freeNow")}
+                        <span className="k-lab">{vramFreedFlash ? t("settings.vram.freed") : t("settings.vram.freeNow")}</span>
                       </button>
                     </div>
 
@@ -10911,7 +9825,7 @@ export const Dashboard: React.FC = () => {
                         </div>
                         <div className="w-full h-2 rounded-full bg-white/10 overflow-hidden">
                           <div
-                            className="h-full bg-gradient-to-r from-[#68bdb0] to-[#c4a8ff] transition-all"
+                            className="h-full bg-gradient-to-r from-[#68bdb0] to-(--kg-tint) transition-all"
                             style={{
                               width: `${Math.min(
                                 100,
@@ -10934,7 +9848,7 @@ export const Dashboard: React.FC = () => {
                         <KaonaToggleCheckbox
                           checked={settings.vram_saver_mode !== false}
                           onChange={(e) => handleUpdateSetting("vram_saver_mode", e.target.checked)}
-                          className="w-4 h-4 rounded cursor-pointer accent-[#c4a8ff] shrink-0"
+                          className="w-4 h-4 rounded cursor-pointer accent-(--kg-tint) shrink-0"
                         />
                         <span>{t("settings.vram.saverMode")}</span>
                       </label>
@@ -10947,7 +9861,7 @@ export const Dashboard: React.FC = () => {
                           onChange={(e) =>
                             handleUpdateSetting("vram_auto_yield_pressure", e.target.checked)
                           }
-                          className="w-4 h-4 rounded cursor-pointer accent-[#c4a8ff] shrink-0"
+                          className="w-4 h-4 rounded cursor-pointer accent-(--kg-tint) shrink-0"
                         />
                         <span>{t("settings.vram.autoYield")}</span>
                       </label>
@@ -10978,7 +9892,7 @@ export const Dashboard: React.FC = () => {
                           onChange={(e) =>
                             handleUpdateSetting("suite_bridge_enabled", e.target.checked)
                           }
-                          className="w-4 h-4 rounded cursor-pointer accent-[#c4a8ff] shrink-0"
+                          className="w-4 h-4 rounded cursor-pointer accent-(--kg-tint) shrink-0"
                         />
                         <span>{t("settings.vram.suiteBridge")}</span>
                       </label>
@@ -11028,22 +9942,7 @@ export const Dashboard: React.FC = () => {
                     <button
                       type="button"
                       onClick={async () => {
-                        const defaults = {
-                          shortcut_ptt: "RightCtrl",
-                          shortcut_ptt_alt: "Ctrl+Win",
-                          shortcut_handsfree: "Ctrl+Shift+Alt",
-                          shortcut_command: "Alt+:",
-                          shortcut_selection_rewrite: "Alt+:",
-                          shortcut_quick_rephrase: "Alt+;",
-                          shortcut_quick_rephrase_prev: "Alt+Shift+;",
-                          shortcut_prompt_architect: "Alt+Shift+A",
-                          shortcut_vision_aware: "Alt+!",
-                          shortcut_context_basket: "Alt+Shift+!",
-                          shortcut_conference_bookmark: "Alt+B",
-                          shortcut_email_reply: "Alt+M",
-                          shortcut_paste_last: "Shift+Alt+Z",
-                          shortcut_dismiss: "Shift+Escape",
-                        };
+                        const defaults = { ...SHORTCUT_DEFAULTS, ...(IS_MAC ? SHORTCUT_DEFAULTS_MAC : {}) };
                         setSettings((prev: any) => ({ ...prev, ...defaults }));
                         await apiFetch("/api/settings", {
                           method: "PUT",
@@ -11052,7 +9951,7 @@ export const Dashboard: React.FC = () => {
                       }}
                       className={`px-3 py-1.5 rounded-xl text-xs cursor-pointer ${btnSecondary}`}
                     >
-                      {t("settings.shortcuts.reset")}
+                      <span className="k-lab">{t("settings.shortcuts.reset")}</span>
                     </button>
                   </div>
 
@@ -11060,8 +9959,6 @@ export const Dashboard: React.FC = () => {
                     {[
                       "shortcut_ptt",
                       "shortcut_handsfree",
-                      "shortcut_email_reply",
-                      "shortcut_prompt_architect",
                       "shortcut_selection_rewrite",
                       "shortcut_quick_rephrase",
                       "shortcut_quick_rephrase_prev",
@@ -11133,18 +10030,24 @@ export const Dashboard: React.FC = () => {
                                 recordedPartsRef.current = [];
                                 handleUpdateSetting(scKey, combo);
                               }}
-                              className={`px-3 py-1.5 rounded-lg border text-xs font-mono transition cursor-pointer ${
-                                isRecording ? calloutLumen : `${bgSubtle} ${textPrimary}`
-                              }`}
+                              className="k-liquid k-liquid--sm transition cursor-pointer" aria-pressed={isRecording}
                             >
-                              {isRecording
+                              <span className="k-lab">{isRecording
                                 ? recordedParts.length > 0
                                   ? shortcutLabel(recordedParts.join("+"))
                                   : t("settings.shortcuts.listening")
-                                : shortcutLabel(settings[scKey]) || t("settings.shortcuts.define")}
+                                : shortcutLabel(settings[scKey]) || t("settings.shortcuts.define")}</span>
                             </button>
                             {/* Applied on blur / Enter, not on every keystroke: a half-typed "Ctrl+"
                                 was saved as bare Control and started dictations while typing. */}
+                            <button
+                              type="button"
+                              className="k-aura k-aura--sm k-aura--ghost"
+                              disabled={(settings[scKey] || "") === shortcutDefault(scKey)}
+                              onClick={() => handleUpdateSetting(scKey, shortcutDefault(scKey))}
+                            >
+                              <span className="k-lab">{t("settings.shortcuts.resetOne")}</span>
+                            </button>
                             <input
                               key={`${scKey}:${settings[scKey] || ""}`}
                               type="text"
@@ -11156,13 +10059,15 @@ export const Dashboard: React.FC = () => {
                               onKeyDown={(e) => {
                                 if (e.key === "Enter") (e.target as HTMLInputElement).blur();
                               }}
-                              className={`w-28 px-2 py-1.5 rounded-lg border text-[11px] font-mono text-center focus:outline-none ${bgSubtle} ${textSecondary}`}
+                              placeholder={t("settings.shortcuts.notSet")}
+                              className={`w-28 h-8 px-2 rounded-lg border text-[11px] font-mono text-center focus:outline-none placeholder:font-sans ${bgSubtle} ${textSecondary}`}
                             />
                           </div>
                         </div>
                       );
                     })}
                   </div>
+                  <AppShortcutsList />
                 </div>
               )}
 
@@ -11175,7 +10080,7 @@ export const Dashboard: React.FC = () => {
                         <h3 className={`text-sm font-semibold ${textPrimary}`}>
                           {t("settings.vc.title")}
                         </h3>
-                        <span className="text-[10.5px] px-2 py-0.5 rounded-full bg-[#68bdb0]/20 text-[#9fd9cf] font-mono">
+                        <span className="k-note">
                           {t("settings.vc.activeCount", {
                             enabled: voiceCommandsCatalog.filter((c) => c.enabled !== false).length,
                             total: voiceCommandsCatalog.length || 26,
@@ -11190,14 +10095,14 @@ export const Dashboard: React.FC = () => {
                         onClick={() => handleToggleAllVoiceCommands(true)}
                         className={`px-3 py-1.5 rounded-xl text-xs font-medium cursor-pointer ${btnSecondary}`}
                       >
-                        {t("settings.vc.enableAll")}
+                        <span className="k-lab">{t("settings.vc.enableAll")}</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => handleToggleAllVoiceCommands(false)}
                         className={`px-3 py-1.5 rounded-xl text-xs font-medium cursor-pointer ${btnSecondary}`}
                       >
-                        {t("settings.vc.disableAll")}
+                        <span className="k-lab">{t("settings.vc.disableAll")}</span>
                       </button>
                     </div>
                   </div>
@@ -11240,7 +10145,7 @@ export const Dashboard: React.FC = () => {
                                   className={`p-2.5 rounded-xl border flex items-start justify-between gap-2.5 cursor-pointer select-none transition ${
                                     isOn
                                       ? `${bgCard} border-white/15`
-                                      : "bg-black/15 border-white/5 opacity-60"
+                                      : "bg-white/15 border-white/5 opacity-60"
                                   }`}
                                 >
                                   <div className="flex items-start gap-2 min-w-0">
@@ -11249,7 +10154,7 @@ export const Dashboard: React.FC = () => {
                                       onChange={(e) =>
                                         handleToggleVoiceCommand(cmd.id, e.target.checked)
                                       }
-                                      className="w-4 h-4 mt-0.5 rounded cursor-pointer shrink-0 accent-[#c4a8ff]"
+                                      className="w-4 h-4 mt-0.5 rounded cursor-pointer shrink-0 accent-(--kg-tint)"
                                     />
                                     <div className="min-w-0">
                                       <div className={`text-xs font-semibold ${textPrimary}`}>
@@ -11261,11 +10166,7 @@ export const Dashboard: React.FC = () => {
                                     </div>
                                   </div>
                                   <span
-                                    className={`text-[10px] px-2 py-0.5 rounded-full font-semibold shrink-0 ${
-                                      isOn
-                                        ? "bg-[#68bdb0]/20 text-[#9fd9cf]"
-                                        : "bg-white/5 text-[#8a8984]"
-                                    }`}
+                                    className={`k-note shrink-0 ${isOn ? "k-note--ok" : "k-note--off"}`}
                                   >
                                     {isOn ? "ON" : "OFF"}
                                   </span>
@@ -11342,7 +10243,7 @@ export const Dashboard: React.FC = () => {
                         <KaonaToggleCheckbox
                           checked={adminMode.previewNonAdmin}
                           onChange={(e) => setPreviewNonAdmin(e.target.checked)}
-                          className="w-4 h-4 rounded cursor-pointer accent-[#c4a8ff] shrink-0 mt-0.5"
+                          className="w-4 h-4 rounded cursor-pointer accent-(--kg-tint) shrink-0 mt-0.5"
                         />
                         <span>
                           <span className="font-medium">{t("settings.admin.previewNonAdmin")}</span>
@@ -11389,7 +10290,7 @@ export const Dashboard: React.FC = () => {
                     <div className="flex items-center justify-between flex-wrap gap-2">
                       <div>
                         <h3 className={`text-sm font-semibold flex items-center gap-2 ${textPrimary}`}>
-                          <KeyRound className="w-4 h-4 text-[#c4a8ff]" />
+                          <KeyRound className="w-4 h-4 text-(--kg-tint-ink)" />
                           <span>{t("settings.keys.title")}</span>
                         </h3>
                         <p className={`text-xs mt-0.5 ${textSecondary}`}>
@@ -11410,7 +10311,7 @@ export const Dashboard: React.FC = () => {
                             }}
                             className={`px-3 py-1.5 rounded-xl text-xs cursor-pointer text-red-300 hover:text-red-200 ${btnSecondary}`}
                           >
-                            {t("settings.keys.clear")}
+                            <span className="k-lab">{t("settings.keys.clear")}</span>
                           </button>
                         )}
                         <button
@@ -11419,13 +10320,13 @@ export const Dashboard: React.FC = () => {
                           disabled={testingLlm}
                           className={`px-3 py-1.5 rounded-xl text-xs cursor-pointer ${btnSecondary}`}
                         >
-                          {testingLlm ? t("settings.keys.testing") : t("settings.keys.test")}
+                          <span className="k-lab">{testingLlm ? t("settings.keys.testing") : t("settings.keys.test")}</span>
                         </button>
                         <button
                           type="submit"
                           className={`px-4 py-1.5 rounded-xl text-xs font-medium cursor-pointer ${btnPrimary}`}
                         >
-                          {t("settings.keys.save")}
+                          <span className="k-lab">{t("settings.keys.save")}</span>
                         </button>
                       </div>
                     </div>
@@ -11437,9 +10338,9 @@ export const Dashboard: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => handleUpdateSetting("llm_provider", "ollama")}
-                            className="px-2.5 py-1 rounded-lg bg-[#68bdb0] hover:bg-[#7cd0c3] text-[#0c0d10] font-semibold cursor-pointer"
+                            className="k-liquid k-liquid--sm cursor-pointer k-liquid--accent"
                           >
-                            Ollama Local
+                            <span className="k-lab">Ollama Local</span>
                           </button>
                         )}
                       </div>
@@ -11491,10 +10392,10 @@ export const Dashboard: React.FC = () => {
                               <button
                                 type="button"
                                 onClick={() => openExternalUrl(item.linkUrl)}
-                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-medium bg-[#c4a8ff]/15 hover:bg-[#c4a8ff]/25 text-[#e5d8ff] border border-[#c4a8ff]/35 cursor-pointer transition"
+                                className="k-liquid k-liquid--sm inline-flex items-center gap-1 cursor-pointer transition k-liquid--accent"
                               >
                                 <ExternalLink className="w-3 h-3" />
-                                <span>{item.linkLabel}</span>
+                                <span className="k-lab">{item.linkLabel}</span>
                               </button>
                             </div>
 
@@ -11527,7 +10428,7 @@ export const Dashboard: React.FC = () => {
                                   }}
                                   className={`px-2.5 py-2 rounded-xl text-xs cursor-pointer text-zinc-400 hover:text-red-300 ${btnSecondary}`}
                                 >
-                                  ✕
+                                  <span className="k-lab">✕</span>
                                 </button>
                               )}
                             </div>
@@ -11554,6 +10455,124 @@ export const Dashboard: React.FC = () => {
             </div>
           )}
       </main>
+
+      {/* ─── DETAILS OF THE SELECTED DICTATION (.kaona__insp) ─── */}
+      {activeTab === "home" && (
+        <>
+        <div
+          className="insp-resize"
+          onPointerDown={handleStartInspResize}
+          onDoubleClick={resetInspWidth}
+          title="Glisser pour redimensionner le panneau (double-clic pour réinitialiser)"
+        />
+        <aside className="kaona__insp" aria-live="polite">
+          {inspEntry ? (
+            <>
+              <div className="insp__h">
+                <b>{t("insp.title", { time: formatEntryTime(inspEntry.timestamp_ms) })}</b>
+                <span>
+                  {[inspEntry.app_name || osText("Windows", "macOS", "Ubuntu"), formatDuration(inspEntry.duration_sec)]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
+              </div>
+              <div className="insp__txt">{inspEntry.polished_text || inspEntry.raw_text}</div>
+              <div className="insp__acts">
+                <button
+                  type="button"
+                  className="k-liquid k-liquid--sm k-liquid--accent"
+                  onClick={(e) => handleCopy(inspEntry, e.currentTarget)}
+                >
+                  {copiedId === inspEntry.id ? <KaonaCheck /> : <Copy />}
+                  <KaonaSwapText className="k-lab" text={copiedId === inspEntry.id ? t("home.copied") : t("home.copy")} />
+                </button>
+                <button
+                  type="button"
+                  className="k-liquid k-liquid--sm"
+                  onClick={() => handleRetry(inspEntry.id)}
+                  disabled={retryingId === inspEntry.id}
+                >
+                  <RotateCcw className={retryingId === inspEntry.id ? "animate-spin" : ""} />
+                  <span className="k-lab">{t("home.rephrase")}</span>
+                </button>
+                <button
+                  type="button"
+                  className="k-aura k-aura--sm k-aura--icon k-aura--danger"
+                  title="Supprimer"
+                  aria-label={t("home.delete")}
+                  onClick={(e) => {
+                    const row = historyListRef.current?.querySelector(`[data-kcascade-key="${CSS.escape(inspEntry.id)}"]`);
+                    handleDeleteHistory(inspEntry.id, row || e.currentTarget);
+                  }}
+                >
+                  <Trash2 />
+                </button>
+              </div>
+              <div className="insp__acts insp__acts--more">
+                <button
+                  type="button"
+                  className="k-aura k-aura--sm k-aura--ghost"
+                  title="Modifier le texte"
+                  onClick={() => {
+                    if (editingHistoryId === inspEntry.id) {
+                      setEditingHistoryId(null);
+                      setEditingHistoryText("");
+                    } else {
+                      setEditingHistoryId(inspEntry.id);
+                      setEditingHistoryText(inspEntry.polished_text);
+                    }
+                  }}
+                >
+                  <Pencil />
+                  <span className="k-lab">{editingHistoryId === inspEntry.id ? "Fermer" : "Éditer"}</span>
+                </button>
+                <button
+                  type="button"
+                  className="k-aura k-aura--sm k-aura--ghost"
+                  title="Écouter l'audio et voir la transcription brute"
+                  onClick={() => setShowRawMap((prev) => ({ ...prev, [inspEntry.id]: !prev[inspEntry.id] }))}
+                >
+                  <Volume2 />
+                  <span className="k-lab">{showRawMap[inspEntry.id] ? "Masquer" : "Audio"}</span>
+                </button>
+              </div>
+              <div className="insp__sec">
+                {inspTone && (
+                  <div className="insp__kv">
+                    <span>{t("insp.tone")}</span>
+                    <b>{inspTone}</b>
+                  </div>
+                )}
+                {inspEntry.app_name && (
+                  <div className="insp__kv">
+                    <span>{t("insp.app")}</span>
+                    <b>{inspEntry.app_name}</b>
+                  </div>
+                )}
+                <div className="insp__kv">
+                  <span>{t("insp.words")}</span>
+                  <b>{(inspEntry.word_count || 0).toLocaleString(lang)}</b>
+                </div>
+                {inspEntry.wpm > 0 && (
+                  <div className="insp__kv">
+                    <span>{t("insp.pace")}</span>
+                    <b>{t("insp.paceValue", { n: Math.round(inspEntry.wpm).toLocaleString(lang) })}</b>
+                  </div>
+                )}
+                {inspEntry.duration_sec > 0 && (
+                  <div className="insp__kv">
+                    <span>{t("insp.duration")}</span>
+                    <b>{formatDuration(inspEntry.duration_sec)}</b>
+                  </div>
+                )}
+              </div>
+            </>
+          ) : (
+            <p className="insp__empty">{t("insp.empty")}</p>
+          )}
+        </aside>
+        </>
+      )}
 
       <BugReportModal
         open={bugModalOpen}
@@ -11584,11 +10603,20 @@ export const Dashboard: React.FC = () => {
         onOpenNotesTab={() => setActiveTab("notes")}
       />
 
+      <AppShortcutsHost builtin={builtinShortcutOwners} azerty={(settings.keyboard_layout || "azerty") === "azerty"} />
+      <WisprFlowNotice
+        keys={shortcutLabel(settings.shortcut_ptt || shortcutDefault("shortcut_ptt"))}
+        onOpenShortcuts={() => {
+          setActiveTab("settings");
+          setSettingsSection("shortcuts");
+        }}
+      />
+
       <OnboardingTour
         open={onboardingOpen}
         isDark={isDark}
         liveBars={liveBars}
-        pttShortcut={settings.shortcut_ptt || "RightCtrl"}
+        pttShortcut={settings.shortcut_ptt || shortcutDefault("shortcut_ptt")}
         studioVoiceEnabled={Boolean(settings.studio_voice_enabled)}
         userDisplayName={settings.user_display_name || ""}
         onUpdateSetting={handleUpdateSetting}
@@ -11599,6 +10627,10 @@ export const Dashboard: React.FC = () => {
         onJumpToAccountSettings={() => {
           setActiveTab("settings");
           setSettingsSection("account");
+        }}
+        onNavigate={(tab, section) => {
+          setActiveTab(tab as TabId);
+          if (section) setSettingsSection(section as SettingsSectionId);
         }}
         onCompleteOrSkip={() => {
           setOnboardingOpen(false);

@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Check, Copy, ExternalLink, FileText, Mic, RefreshCw, Search, Sparkles, Users, Volume2, X } from "lucide-react";
 import { apiFetch, ENGINE_HTTP, MemoryAskResponse, MemorySearchItem } from "../api";
 import { playKaonaSound } from "../kaonaKit";
+import { Segmented } from "./Segmented";
 import { KaonaCheck } from "./KaonaCheck";
 import { useI18n } from "../i18n/I18nContext";
 
@@ -126,7 +127,7 @@ export const AskMemoryModal: React.FC<AskMemoryModalProps> = ({
       };
     return {
       label: isFr ? "Dictée" : "Dictation",
-      cls: "bg-[#c4a8ff]/20 text-[#dfd0ff] border-[#c4a8ff]/35",
+      cls: "bg-(--kg-tint)/20 text-[#dfd0ff] border-(--kg-tint)/35",
       Icon: Mic,
     };
   };
@@ -136,56 +137,59 @@ export const AskMemoryModal: React.FC<AskMemoryModalProps> = ({
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-[95] flex items-start justify-center pt-[7vh] px-4 bg-black/55 backdrop-blur-sm"
+      className="fixed inset-0 z-[95] flex items-start justify-center pt-[7vh] px-4 bg-black/55"
     >
       <div
         style={{
           backdropFilter: "blur(28px) saturate(180%)",
           WebkitBackdropFilter: "blur(28px) saturate(180%)",
         }}
+        data-glass-pane=""
         className={`w-full max-w-3xl rounded-3xl border shadow-[0_28px_80px_rgba(0,0,0,0.65)] overflow-hidden flex flex-col max-h-[82vh] ${
           isDark
-            ? "bg-[#11131d]/88 border-[#c4a8ff]/35 text-[#f4f5fa]"
-            : "bg-white/92 border-black/15 text-[#14151a]"
+            ? "bg-[#11131d]/88 border-(--kg-tint)/35 text-[#f4f5fa]"
+            : "bg-white/92 border-white/15 text-[#14151a]"
         }`}
       >
         {/* Top Search & Ask Input Bar */}
         <form onSubmit={handleAskAi} className="p-4 border-b border-white/10 space-y-3">
           <div className="flex items-center gap-2.5">
-            <Search className="w-4 h-4 text-[#c4a8ff] shrink-0" />
-            <input
-              ref={inputRef}
-              type="text"
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                if (!e.target.value.trim()) setAiResult(null);
-              }}
-              placeholder={
-                isFr
-                  ? "Cherche un mot-clé ou pose une question à toute ta mémoire vocale (PC, Mobile, Réunions, Notes)…"
-                  : "Search keywords or ask a question across all your PC/Mobile dictations, meetings & notes…"
-              }
-              className="flex-1 bg-transparent text-sm focus:outline-none"
-            />
+            <label className="k-searchfield">
+              <Search className="w-4 h-4 text-(--kg-tint-ink) shrink-0" aria-hidden="true" />
+              <input
+                ref={inputRef}
+                type="text"
+                value={query}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  if (!e.target.value.trim()) setAiResult(null);
+                }}
+                placeholder={
+                  isFr
+                    ? "Cherche un mot-clé ou pose une question à ta mémoire vocale"
+                    : "Search keywords or ask a question across your memory"
+                }
+                aria-label={isFr ? "Rechercher dans la mémoire vocale" : "Search your voice memory"}
+              />
+            </label>
             {query.trim().length > 1 && (
               <button
                 type="submit"
                 disabled={askingAi}
-                className="px-3.5 py-1.5 rounded-xl bg-[#c4a8ff] hover:bg-[#d4beff] text-[#120f1d] text-xs font-semibold flex items-center gap-1.5 cursor-pointer shrink-0 transition"
+                className="k-liquid k-liquid--sm flex items-center gap-1.5 cursor-pointer shrink-0 transition k-liquid--accent"
               >
                 {askingAi ? (
                   <RefreshCw className="w-3.5 h-3.5 animate-spin" />
                 ) : (
                   <Sparkles className="w-3.5 h-3.5" />
                 )}
-                <span>{askingAi ? (isFr ? "Synthèse…" : "Thinking…") : isFr ? "Demander à l'IA ↵" : "Ask AI ↵"}</span>
+                <span className="k-lab">{askingAi ? (isFr ? "Synthèse…" : "Thinking…") : isFr ? "Demander à l'IA ↵" : "Ask AI ↵"}</span>
               </button>
             )}
             <button
               type="button"
               onClick={onClose}
-              className="p-1.5 rounded-xl hover:bg-white/10 opacity-70 hover:opacity-100 cursor-pointer"
+              className="k-aura k-aura--sm k-aura--icon k-aura--ghost cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -193,29 +197,17 @@ export const AskMemoryModal: React.FC<AskMemoryModalProps> = ({
 
           {/* Filter Pills */}
           <div className="flex items-center justify-between gap-2 flex-wrap">
-            <div className="flex items-center gap-1.5 flex-wrap">
-              {(
-                [
-                  { id: "all", label: isFr ? "Toute la mémoire" : "All Memory" },
-                  { id: "conference", label: isFr ? "Réunions & Conférences" : "Conferences" },
-                  { id: "dictation", label: isFr ? "Dictées PC & Mobile" : "PC & Mobile Dictations" },
-                  { id: "note", label: isFr ? "Notes Vocales" : "Voice Notes" },
-                ] as const
-              ).map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  onClick={() => setKindFilter(f.id)}
-                  className={`px-2.5 py-1 rounded-full text-[11px] font-medium border cursor-pointer transition ${
-                    kindFilter === f.id
-                      ? "bg-[#c4a8ff]/20 border-[#c4a8ff]/55 text-[#e6d8ff]"
-                      : "border-white/10 opacity-75 hover:opacity-100"
-                  }`}
-                >
-                  {f.label}
-                </button>
-              ))}
-            </div>
+            <Segmented<typeof kindFilter>
+              ariaLabel={isFr ? "Type de souvenir" : "Memory type"}
+              value={kindFilter}
+              options={[
+                { id: "all", label: isFr ? "Toute la mémoire" : "All Memory" },
+                { id: "conference", label: isFr ? "Réunions" : "Conferences", title: isFr ? "Réunions & Conférences" : "Conferences" },
+                { id: "dictation", label: isFr ? "Dictées" : "Dictations", title: isFr ? "Dictées PC & Mobile" : "PC & Mobile Dictations" },
+                { id: "note", label: isFr ? "Notes vocales" : "Voice Notes" },
+              ]}
+              onChange={setKindFilter}
+            />
             <span className="text-[10.5px] font-mono opacity-60">
               {searching ? "…" : `${items.length} ${isFr ? "souvenirs" : "memories"}`}
             </span>
@@ -225,7 +217,7 @@ export const AskMemoryModal: React.FC<AskMemoryModalProps> = ({
         {/* Scrollable Answer + Sources Feed */}
         <div className="flex-1 overflow-y-auto p-4 space-y-3.5">
           {aiResult && (
-            <div className="p-4 rounded-2xl border border-[#c4a8ff]/40 bg-[#c4a8ff]/[0.09] space-y-2.5">
+            <div className="p-4 rounded-2xl border border-(--kg-tint)/40 bg-(--kg-tint)/[0.09] space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs font-semibold text-[#e6d8ff]">
                   <Sparkles className="w-3.5 h-3.5" />
@@ -235,10 +227,10 @@ export const AskMemoryModal: React.FC<AskMemoryModalProps> = ({
                 <button
                   type="button"
                   onClick={() => handleCopy(aiResult.answer, "ai_answer")}
-                  className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] flex items-center gap-1 cursor-pointer"
+                  className="k-liquid k-liquid--sm flex items-center gap-1 cursor-pointer"
                 >
                   {copiedKey === "ai_answer" ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-                  <span>{copiedKey === "ai_answer" ? (isFr ? "Copié" : "Copied") : isFr ? "Copier" : "Copy"}</span>
+                  <span className="k-lab">{copiedKey === "ai_answer" ? (isFr ? "Copié" : "Copied") : isFr ? "Copier" : "Copy"}</span>
                 </button>
               </div>
               <div className="text-xs leading-relaxed whitespace-pre-wrap select-text">
@@ -278,17 +270,16 @@ export const AskMemoryModal: React.FC<AskMemoryModalProps> = ({
                     className={`p-3 rounded-2xl border transition ${
                       isDark
                         ? "bg-white/[0.03] hover:bg-white/[0.06] border-white/10"
-                        : "bg-black/[0.02] hover:bg-black/[0.05] border-black/10"
+                        : "bg-white/[0.02] hover:bg-white/[0.05] border-white/10"
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2 flex-wrap mb-1.5">
                       <div className="flex items-center gap-2 min-w-0">
                         <span className="text-[10.5px] font-mono opacity-55">#{idx + 1}</span>
-                        <span className={`px-2 py-0.5 rounded-full text-[10.5px] font-medium border inline-flex items-center gap-1 ${b.cls}`}>
-                          <Icon className="w-3 h-3" />
+                        <span className="k-state">
                           {b.label}
                         </span>
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-white/10">
+                        <span className="k-count">
                           {it.device_badge}
                         </span>
                         <span className="text-xs font-semibold truncate max-w-[240px]">{it.title}</span>
@@ -300,11 +291,11 @@ export const AskMemoryModal: React.FC<AskMemoryModalProps> = ({
                           <button
                             type="button"
                             onClick={() => setPlayingAudioUrl(it.audio_url || null)}
-                            className="px-2 py-0.5 rounded-lg bg-[#68bdb0]/20 hover:bg-[#68bdb0]/30 text-[#9fd9cf] text-[10.5px] flex items-center gap-1 cursor-pointer"
+                            className="k-liquid k-liquid--sm flex items-center gap-1 cursor-pointer k-liquid--accent"
                             title={isFr ? "Écouter l'archive audio" : "Play audio archive"}
                           >
                             <Volume2 className="w-3 h-3" />
-                            <span>Audio</span>
+                            <span className="k-lab">Audio</span>
                           </button>
                         )}
                         {it.kind === "conference" && onOpenConference && (
@@ -314,10 +305,10 @@ export const AskMemoryModal: React.FC<AskMemoryModalProps> = ({
                               onOpenConference(it.source_id);
                               onClose();
                             }}
-                            className="px-2 py-0.5 rounded-lg bg-white/10 hover:bg-white/20 text-[10.5px] flex items-center gap-1 cursor-pointer"
+                            className="k-liquid k-liquid--sm flex items-center gap-1 cursor-pointer"
                           >
                             <ExternalLink className="w-3 h-3" />
-                            <span>{isFr ? "Ouvrir" : "Open"}</span>
+                            <span className="k-lab">{isFr ? "Ouvrir" : "Open"}</span>
                           </button>
                         )}
                         {it.kind === "note" && onOpenNotesTab && (
@@ -327,16 +318,16 @@ export const AskMemoryModal: React.FC<AskMemoryModalProps> = ({
                               onOpenNotesTab();
                               onClose();
                             }}
-                            className="px-2 py-0.5 rounded-lg bg-white/10 hover:bg-white/20 text-[10.5px] flex items-center gap-1 cursor-pointer"
+                            className="k-liquid k-liquid--sm flex items-center gap-1 cursor-pointer"
                           >
                             <ExternalLink className="w-3 h-3" />
-                            <span>{isFr ? "Ouvrir" : "Open"}</span>
+                            <span className="k-lab">{isFr ? "Ouvrir" : "Open"}</span>
                           </button>
                         )}
                         <button
                           type="button"
                           onClick={() => handleCopy(it.full_text, it.doc_key)}
-                          className="px-2 py-0.5 rounded-lg bg-white/10 hover:bg-white/20 text-[10.5px] cursor-pointer"
+                          className="k-liquid k-liquid--sm cursor-pointer"
                         >
                           {copiedKey === it.doc_key ? <KaonaCheck className="w-3.5 h-3.5 text-[#68bdb0]" /> : isFr ? "Copier" : "Copy"}
                         </button>

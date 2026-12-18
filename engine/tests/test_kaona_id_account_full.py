@@ -3,6 +3,8 @@ suppressions ni faire échouer la synchro toutes les minutes."""
 
 import tempfile
 import unittest
+
+from engine.tests import _services
 from pathlib import Path
 from unittest import mock
 
@@ -199,6 +201,15 @@ class HttpMappingTests(unittest.TestCase):
             self._call(500, {"error": "boum"})
         self.assertNotIsInstance(cm.exception, kaona_id.SpeechAccountFull)
         self.assertEqual(str(cm.exception), "boum")
+
+
+
+def setUpModule():
+    _services.start()
+
+
+def tearDownModule():
+    _services.stop()
 
 
 if __name__ == "__main__":

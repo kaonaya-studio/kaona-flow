@@ -29,16 +29,18 @@ contextBridge.exposeInMainWorld("kaonaElectron", {
   minimizeDashboard: () => ipcRenderer.send("dashboard-minimize"),
   maximizeDashboard: () => ipcRenderer.send("dashboard-maximize"),
   closeDashboard: () => ipcRenderer.send("dashboard-close"),
+  // Resize handles drawn by the page (the Windows window is transparent).
+  resizeDashboardBegin: (edge, x, y) => ipcRenderer.send("dashboard-resize-begin", edge, x, y),
+  resizeDashboardMove: (x, y) => ipcRenderer.send("dashboard-resize-move", x, y),
+  resizeDashboardEnd: () => ipcRenderer.send("dashboard-resize-end"),
+  onDashboardMaximized: (cb) => {
+    const handler = (_e, maximized) => cb(Boolean(maximized));
+    ipcRenderer.on("dashboard-maximized", handler);
+    return () => ipcRenderer.removeListener("dashboard-maximized", handler);
+  },
   quitApp: () => ipcRenderer.send("quit-app"),
   movePillBy: (dx, dy, fromEngine = false, x = undefined, y = undefined, reset = false) =>
     ipcRenderer.send("pill-move-by", { dx, dy, fromEngine, x, y, reset }),
-  openReplyWindow: (data) => ipcRenderer.send("open-reply-window", data),
-  closeReplyWindow: () => ipcRenderer.send("close-reply-window"),
-  onReplyPopupData: (cb) => {
-    const handler = (_e, data) => cb(data);
-    ipcRenderer.on("reply-popup-data", handler);
-    return () => ipcRenderer.removeListener("reply-popup-data", handler);
-  },
   openExternal: (url) => ipcRenderer.send("open-external", url),
   checkMacUpdate: () => ipcRenderer.invoke("mac-check-update"),
   // macOS: mac-updater.cjs found a newer version ({ version }).
@@ -52,6 +54,16 @@ contextBridge.exposeInMainWorld("kaonaElectron", {
     get: () => ipcRenderer.invoke("kaona-flow:window-prefs-get"),
     set: (patch) => ipcRenderer.invoke("kaona-flow:window-prefs-set", patch),
   },
+  // Global shortcuts added to an action (electron/app-shortcuts.cjs) and the other-dictation-app check.
+  appShortcuts: {
+    sync: (list) => ipcRenderer.invoke("kaona-flow:app-shortcuts-sync", list),
+    onFire: (cb) => {
+      const handler = (_e, id) => cb(String(id));
+      ipcRenderer.on("kaona-flow:app-shortcut", handler);
+      return () => ipcRenderer.removeListener("kaona-flow:app-shortcut", handler);
+    },
+  },
+  isWisprFlowRunning: () => ipcRenderer.invoke("kaona-flow:wispr-flow-running"),
   // Microsoft Store (MSIX) build: updates come from the Store, not from kaona-api.
   windowsStore: (() => {
     try {
@@ -77,7 +89,6 @@ contextBridge.exposeInMainWorld("kaonaElectron", {
   clipboard: {
     getState: () => ipcRenderer.invoke("kaona-flow:clipboard-state"),
     setHubEnabled: (enabled) => ipcRenderer.invoke("kaona-flow:clipboard-set-hub", Boolean(enabled)),
-    setBroadcastName: (enabled) => ipcRenderer.invoke("kaona-flow:clipboard-set-broadcast-name", Boolean(enabled)),
     setExpiry: (expiry) => ipcRenderer.invoke("kaona-flow:clipboard-set-expiry", String(expiry || "")),
     addText: (text) => ipcRenderer.invoke("kaona-flow:clipboard-add-text", String(text || "")),
     addFiles: () => ipcRenderer.invoke("kaona-flow:clipboard-add-files"),
@@ -88,6 +99,13 @@ contextBridge.exposeInMainWorld("kaonaElectron", {
     sendToPeer: (itemId, peerId) =>
       ipcRenderer.invoke("kaona-flow:clipboard-send-peer", { itemId: String(itemId || ""), peerId: String(peerId || "") }),
     syncCloud: () => ipcRenderer.invoke("kaona-flow:clipboard-sync-cloud"),
+    // Pairing with another computer (kaona-lan): the decisions are native dialogs of the main process.
+    pairStart: (mode) => ipcRenderer.invoke("kaona-flow:clipboard-pair-start", mode === "code" ? "code" : "qr"),
+    pairCancel: () => ipcRenderer.invoke("kaona-flow:clipboard-pair-cancel"),
+    pairCopy: () => ipcRenderer.invoke("kaona-flow:clipboard-pair-copy"),
+    pairWithLink: (uri) => ipcRenderer.invoke("kaona-flow:clipboard-pair-link", String(uri || "")),
+    pairWithCode: (address) => ipcRenderer.invoke("kaona-flow:clipboard-pair-code", String(address || "")),
+    removeDevice: (peerId) => ipcRenderer.invoke("kaona-flow:clipboard-remove-device", String(peerId || "")),
     // New relay key; the answer carries the new pairing QR code.
     regenerateKey: () => ipcRenderer.invoke("kaona-flow:clipboard-regenerate-key"),
     // Kaona ID signed out or another account: the relay token kept by the main process is dropped.

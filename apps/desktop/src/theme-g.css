@@ -1,0 +1,74 @@
+/* Kaona — direction G : jetons communs à toutes les applis.
+   À copier tel quel dans chaque appli (même noms, mêmes valeurs), puis définir --kg-tint
+   sur :root avec la couleur de l'icône de l'appli. Le thème clair s'active avec
+   html[data-theme="light"] (le kit Kaona lit déjà ce sélecteur pour ses menus). */
+
+:root {
+  /* Teinte de l'appli : à remplacer par la couleur de son icône. */
+  --kg-tint: #62c24d;
+  --kg-tint-soft: color-mix(in srgb, var(--kg-tint) 14%, transparent);
+  --kg-tint-line: color-mix(in srgb, var(--kg-tint) 38%, transparent);
+  --kg-tint-ink: color-mix(in srgb, var(--kg-tint) 70%, white);
+
+  /* Texte */
+  --kg-fg: #f3f4f8;
+  --kg-muted: rgba(243, 244, 248, 0.66);
+  --kg-dim: rgba(243, 244, 248, 0.44);
+
+  /* Fenêtre et îlots */
+  --kg-win-top: rgba(20, 21, 28, 0.80);
+  --kg-win-bottom: rgba(11, 12, 16, 0.88);
+  --kg-win-glow: transparent;
+  --kg-gap: 8px;            /* marge de la fenêtre et écart entre îlots */
+  --kg-island-radius: 12px;
+  --kg-island: rgba(255, 255, 255, 0.045);
+  --kg-island-edge: inset 0 0 0 1px rgba(255, 255, 255, 0.032), inset 0 1px 0 rgba(255, 255, 255, 0.045), 0 10px 28px -16px rgba(0, 0, 0, 0.45);
+  --kg-line: rgba(255, 255, 255, 0.075);
+  --kg-panel: rgba(255, 255, 255, 0.045);
+  --kg-panel-2: rgba(255, 255, 255, 0.075);  /* élément actif */
+  --kg-hover: rgba(255, 255, 255, 0.06);
+  --kg-rail-w: 68px;        /* barre repliée */
+
+  /* Menus et infobulles : un peu de verre, flou limité à ce qu'ils recouvrent.
+     Aucun ancêtre d'un menu ne doit avoir de backdrop-filter, sinon le texte derrière reste net. */
+  --kg-menu: rgba(30, 32, 40, 0.66);
+  --kg-menu-blur: blur(22px) saturate(1.8);
+  --kg-menu-edge: inset 0 0 0 1px rgba(255, 255, 255, 0.1), 0 18px 40px -10px rgba(0, 0, 0, 0.6), 0 4px 12px -4px rgba(0, 0, 0, 0.4);
+  --kg-tip: rgba(34, 36, 44, 0.62);
+  --kg-tip-blur: blur(18px) saturate(1.8);
+
+  /* Boutons de fenêtre */
+  --kg-wc-inset: 10px;                      /* écart au coin arrondi */
+  --kg-wc-rest: 0.45;                       /* Réduire et Agrandir au repos (Windows) */
+  --kg-wc-close-hover: rgba(255, 93, 108, 0.16);
+  --kg-wc-close-ink: #ff8a95;
+  --kg-mac-base: #2a2c34;                   /* pastilles macOS : couleur mêlée à 52 % */
+  --kg-mac-mix: 52%;
+}
+
+html[data-theme="light"] {
+  --kg-tint-soft: color-mix(in srgb, var(--kg-tint) 18%, transparent);
+  --kg-tint-line: color-mix(in srgb, var(--kg-tint) 50%, transparent);
+  --kg-tint-ink: color-mix(in srgb, var(--kg-tint) 62%, black);
+  --kg-fg: #1c1e24;
+  --kg-muted: rgba(28, 30, 36, 0.68);
+  --kg-dim: rgba(28, 30, 36, 0.48);
+  --kg-win-top: rgba(232, 234, 239, 0.74);
+  --kg-win-bottom: rgba(221, 224, 230, 0.84);
+  --kg-win-glow: transparent;
+  --kg-island: rgba(255, 255, 255, 0.26);
+  --kg-island-edge: inset 0 0 0 1px rgba(255, 255, 255, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 8px 24px -14px rgba(20, 24, 34, 0.2);
+  --kg-line: rgba(28, 32, 42, 0.085);
+  --kg-panel: rgba(255, 255, 255, 0.3);
+  --kg-panel-2: rgba(255, 255, 255, 0.58);
+  --kg-hover: rgba(20, 24, 34, 0.04);
+  --kg-menu: rgba(240, 241, 245, 0.7);
+  --kg-menu-edge: inset 0 0 0 1px rgba(255, 255, 255, 0.6), 0 18px 40px -12px rgba(30, 35, 55, 0.3), 0 0 0 0.5px rgba(0, 0, 0, 0.1);
+  --kg-tip: rgba(240, 241, 245, 0.66);
+  --kg-mac-base: #d9dbe1;
+  --kg-mac-mix: 58%;
+}
+
+/* Barres de défilement : la glissière s'arrête avant les coins arrondis, elle ne colle jamais au bord haut ni bas. */
+::-webkit-scrollbar-track { margin: 12px 0; background: transparent; }
+::-webkit-scrollbar-corner { background: transparent; }

@@ -21,6 +21,15 @@ export PATH="$HOME/.local/bin:$PATH"
 # Version de uv épinglée (même valeur dans build_win_release.ps1 et build_full_app.sh),
 # et plus d'installation automatique par « curl | sh ».
 UV_VERSION="0.11.7"
+
+# Contact and site of the private build: KAONA_CONTACT_EMAIL / VITE_KAONA_RELAY_URL, from the environment
+# or apps/desktop/.env.local (ignored by git). A build without them carries no address.
+local_env() { [ -f "$ROOT/apps/desktop/.env.local" ] || return 0; sed -n "s/^$1=//p" "$ROOT/apps/desktop/.env.local" | tail -1 | tr -d '\r'; }
+DEB_CONTACT="${KAONA_CONTACT_EMAIL:-$(local_env KAONA_CONTACT_EMAIL)}"
+DEB_SITE="${VITE_KAONA_RELAY_URL:-$(local_env VITE_KAONA_RELAY_URL)}"
+DEB_MAINTAINER="Kaona Studio${DEB_CONTACT:+ <$DEB_CONTACT>}"
+DEB_HOMEPAGE_LINE="${DEB_SITE:+Homepage: $DEB_SITE
+}"
 if [ ! -x "$UV" ] || ! "$UV" --version | grep -q "^uv $UV_VERSION\( \|$\)"; then
   echo "uv $UV_VERSION requis ($UV) : installe-le ou lance « uv self update $UV_VERSION »."
   exit 1
@@ -161,9 +170,8 @@ Architecture: ${DEB_ARCH}
 Installed-Size: ${INSTALLED_KB}
 Depends: libgtk-3-0, libnotify4, libnss3, libxss1, libxtst6, libgbm1, xdg-utils, libatspi2.0-0, libasound2t64 | libasound2, libportaudio2, pulseaudio-utils, python3, gcc, libc6-dev, linux-libc-dev
 Recommends: pkexec | policykit-1, wl-clipboard, wtype, ydotool, xclip, xdotool, wmctrl, grim, tesseract-ocr, tesseract-ocr-fra
-Maintainer: Kaona Studio <contact@lucasmoreau.fr>
-Homepage: https://os.lucasmoreau.fr
-Description: Kaona Flow — Hybrid Local GPU/CPU & AI Voice Dictation for Ubuntu
+Maintainer: ${DEB_MAINTAINER}
+${DEB_HOMEPAGE_LINE}Description: Kaona Flow — Hybrid Local GPU/CPU & AI Voice Dictation for Ubuntu
  Instant push-to-talk and hands-free voice dictation in any Wayland or X11 app,
  live floating glass pill, per-app tone & language profiles, personal dictionary
  auto-learn, and PipeWire system-audio Conference Mode.

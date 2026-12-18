@@ -17,12 +17,12 @@ Production Android application for **Kaona Speech**, featuring a **Draggable Flo
    - Automatic `ClipboardManager` + `ACTION_PASTE` fallback (restoring your previous clipboard after `600 ms`) for WebViews and canvas editors, or clean clipboard copy if no text box is focused.
 
 3. **Triple Transcription Routing (`KaonaSpeechEngine`)**
-   - **PC ContinuityMic Gateway (`http://<host>:18766`)**: Streams 16 kHz WAV over LAN / Tailscale (`X-Kaona-Mobile-Token`) to your desktop Whisper GPU (`android_cursor`, `inject_pc`, or `save_note`).
+   - **PC ContinuityMic Gateway (`http://<host>:18766`)**: Streams 16 kHz WAV over LAN / VPN (`X-Kaona-Mobile-Token`) to your desktop Whisper GPU (`android_cursor`, `inject_pc`, or `save_note`).
    - **Autonomous Mobile Cloud AI**: Direct on-the-go transcription via **Gemini 2.5 Flash**, **Groq Whisper (`whisper-large-v3-turbo`)**, or **OpenAI Whisper (`whisper-1`)** with automatic 1.5s failover in `Hybrid Auto` mode.
-   - **🔒 100% Strict Local Mode**: Blocks all external internet cloud calls; restricts dictation strictly to RFC1918 LAN / Tailscale ContinuityMic PC or Android's offline on-device `SpeechRecognizer`.
+   - **🔒 100% Strict Local Mode**: Blocks all external internet cloud calls; restricts dictation strictly to RFC1918 LAN / VPN ContinuityMic PC or Android's offline on-device `SpeechRecognizer`.
 
 4. **Kaona ID Cloud Sync & Bubble Appearance Studio**
-   - Passwordless Magic Link sign-in (`https://kaona-api.lucasmoreau.fr`) syncing dictionary, voice snippets, notes, history, API keys, and **automatic ContinuityMic PC pairing** (`kaonaspeech://pair?...` deep link also supported).
+   - Passwordless Magic Link sign-in (the address set in `kaona.apiUrl`, e.g. `https://api.example.com`) syncing dictionary, voice snippets, notes, history, API keys, and **automatic ContinuityMic PC pairing** (`kaonaspeech://pair?...` deep link also supported).
    - **5 Surface Materials** (`Deep OLED`, `Dark Studio`, `Glassmorphism`, `Translucent Air`, `Frosted Light`), `20%–100%` opacity, **6 Accent Palettes**, ambient halo glow, `.kaona-backup` JSON export/import, **15 official Kaona languages** (`kaona:locale` with automatic OS detection, English fallback, and Arabic RTL), and centralized bug reporting to the Kaona team.
 
 ---
@@ -32,6 +32,13 @@ Production Android application for **Kaona Speech**, featuring a **Draggable Flo
 ### Prerequisites
 - **JDK 17 or 21** (e.g. Android Studio's bundled `jbr`)
 - **Android SDK Platform 35** (`compileSdk = 35`, `minSdk = 26`, `targetSdk = 35`)
+
+### Local configuration
+
+The repository holds no service address. Copy `local.properties.example` to `local.properties` (ignored by git) and set
+`kaona.apiUrl` (Kaona ID account server) and `kaona.relayUrl` (share / bug-report relay), https origins only. They can also
+come from the `KAONA_API` and `KAONA_RELAY_URL` environment variables. A missing or invalid address turns the feature off:
+nothing is sent.
 
 ### Option A — Command Line (`gradlew`)
 

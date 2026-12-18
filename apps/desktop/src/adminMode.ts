@@ -33,7 +33,7 @@ export function reportKaonaIdStatus(
 
 /**
  * Signed out, or signed in to another account, since the last read: the clipboard hub drops the relay
- * token it keeps, so a share no longer links the vault to the old account. A sign-out the
+ * token it keeps (lot G2), so a share no longer links the vault to the old account. A sign-out the
  * dashboard does not see (kaona-api closing the session) keeps it until it expires, 15 minutes at most.
  */
 function noteKaonaIdAccount(status: { connected?: unknown; email?: unknown } | null | undefined): void {

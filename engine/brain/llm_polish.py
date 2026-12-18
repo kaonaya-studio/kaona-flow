@@ -10,15 +10,12 @@ import httpx
 from .prompts import (
     apply_deterministic_rules,
     apply_selection_instruction_fallback,
-    build_email_reply_fallback,
-    build_email_reply_prompts,
     build_kaona_system_prompt,
     build_quick_rephrase_fallback,
     build_quick_rephrase_prompts,
     build_selection_question_fallback,
     build_selection_question_prompts,
     build_translation_prompts,
-    parse_email_metadata,
 )
 from .lexicon import lexicon_engine
 from ..storage.db import DATA_DIR, DEFAULT_OLLAMA_MODEL, OLLAMA_KEEP_ALIVE
@@ -862,71 +859,6 @@ class LLMPolishEngine:
         fb = build_selection_question_fallback(selected_text=selected_text, question=question)
         return fb, "Turbo Local", "selection_qa_fallback", int((time.perf_counter() - t0) * 1000)
 
-    def generate_email_reply(
-        self,
-        email_text: str,
-        user_instructions: str,
-        tone: str,
-        reply_intent: str,
-        sender_name: str,
-        subject: str,
-        settings: Dict[str, Any],
-        api_keys: Dict[str, str],
-        dictionary_items: Optional[List[Dict[str, Any]]] = None,
-        win_info: Optional[Dict[str, Any]] = None,
-        preferred_provider: Optional[str] = None,
-        preferred_model: Optional[str] = None,
-    ) -> Dict[str, Any]:
-        """
-        Generates a polished reply for `Alt+M` (`shortcut_email_reply`) or the `Rédiger une réponse` popup.
-        Returns a dictionary with `subject`, `sender_name`, `sender_email`, `mail_app`, `detected_lang`,
-        `reply_body`, `provider`, `model`, and `latency_ms`.
-        """
-        t0 = time.perf_counter()
-        settings = self.coordinator.db.get_settings() if (self.coordinator and hasattr(self.coordinator, "db")) else {}
-        user_name = str(settings.get("user_display_name") or "").strip()
-        fb_data = build_email_reply_fallback(
-            email_text=email_text,
-            user_instructions=user_instructions,
-            tone=tone,
-            reply_intent=reply_intent,
-            sender_name=sender_name,
-            subject=subject,
-            dictionary_items=dictionary_items,
-            win_info=win_info,
-            user_display_name=user_name,
-        )
-        sys_p, usr_p = build_email_reply_prompts(
-            email_text=email_text,
-            user_instructions=user_instructions,
-            tone=tone,
-            reply_intent=reply_intent,
-            sender_name=fb_data["sender_name"],
-            subject=fb_data["subject"],
-            dictionary_items=dictionary_items,
-            win_info=win_info,
-        )
-        llm_out, prov, mod, lat_ms = self.generate_structured_text(
-            system_prompt=sys_p,
-            user_prompt=usr_p,
-            settings=settings,
-            api_keys=api_keys,
-            preferred_provider=preferred_provider,
-            preferred_model=preferred_model,
-            max_tokens=1536,
-        )
-        if llm_out and len(llm_out.strip()) >= 8:
-            fb_data["reply_body"] = llm_out.strip()
-            fb_data["provider"] = prov
-            fb_data["model"] = mod
-            fb_data["latency_ms"] = lat_ms
-            return fb_data
-
-        fb_data["provider"] = "Turbo Local"
-        fb_data["model"] = "smart_email_reply"
-        fb_data["latency_ms"] = int((time.perf_counter() - t0) * 1000)
-        return fb_data
-
     def generate_structured_text(
         self,
         system_prompt: str,
@@ -940,7 +872,7 @@ class LLMPolishEngine:
     ) -> Tuple[Optional[str], str, str, int]:
         """
         Multi-provider LLM generator for Mode Prompt Architect, Vision-Aware Prompt Architect,
-        Rédiger une réponse (Alt+M), Conference Q&A, and Conference Synthesis.
+        Conference Q&A, and Conference Synthesis.
         Tries the user's preferred provider/model first (e.g. Gemini, DeepSeek, Claude, Grok xAI, OpenAI, or Local Ollama),
         and automatically cascades to any other configured provider or local Ollama (`qwen2.5:7b`) on error!
         Returns: (response_text_or_None, provider_used, model_used, latency_ms)

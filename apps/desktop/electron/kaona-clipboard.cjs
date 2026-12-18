@@ -1,30 +1,26 @@
-// Kaona Clipboard — Universal LAN Hub + Cloud Share Links (https://kaona.lucasmoreau.fr/<slug>)
+// Kaona Clipboard — Universal LAN Hub + Cloud Share Links (<relay>/s/<slug>)
 // Supports Images, Videos, Text Notes & Arbitrary Files across PC, Phone (Kaona Lens / Mobile Share) & Web.
+// In Kaona Flow, items between computers go through kaona-lan/1 (flow-lan.cjs): this hub serves the
+// phone's QR drop page, the LAN item links (/s/, /raw/) and the relay polling.
 
 const fs = require("fs");
 const path = require("path");
 const os = require("os");
 const http = require("http");
-const dgram = require("dgram");
 const crypto = require("crypto");
 const { generateQrSvg } = require("./qr-svg.cjs");
+const { afterStartup, CLIPBOARD_POLL_AFTER_MS } = require("./after-startup.cjs");
 
-const LAN_UDP_PORT = 53318;
-const PUBLIC_SHARE_DOMAIN = "https://os.lucasmoreau.fr";
+// The share relay of the build ("" when none is configured: no cloud link, no relay request).
+const PUBLIC_SHARE_DOMAIN = require("./services.cjs").relayBase();
 
 let lanServer = null;
 let lanHttpPort = 18770;
 // Secret part of the QR-code drop URL: whoever scanned the QR shown on this screen may drop.
 let lanDropToken = crypto.randomBytes(16).toString("hex");
-// Peer pushes (`/api/lan/receive`) carry no credential: each one waits for the user's OK.
-let pendingPeerConfirm = false;
-// Set once by startLanHub (other callers replace cachedDeps without it).
-let confirmIncomingLanItemCb = null;
-let udpSocket = null;
-let announceInterval = null;
 let cloudPollInterval = null;
+let cancelCloudPollStart = null;
 let isSyncingCloud = false;
-const discoveredPeers = new Map(); // id -> { id, deviceName, platform, ip, port, kaonaAccountHash, lastSeen }
 let onExternalItemReceivedCb = null;
 let cachedDeps = null;
 
@@ -281,6 +277,7 @@ async function relayJson(res) {
 }
 
 async function tryUploadToKaonaCloud(item, blobBuffer, mimeType, syncKey) {
+  if (!PUBLIC_SHARE_DOMAIN) return null;
   const slug = makeShortSlug(item.id);
   const canonicalUrl = `${PUBLIC_SHARE_DOMAIN}/s/${slug}`;
   const effectiveSyncKey = String(syncKey || "").trim();
@@ -624,6 +621,7 @@ async function addClipboardItem(payload, deps) {
  * every RELAY_PROOF_EVERY_MS. Without a token (no account), nothing is sent.
  */
 async function proveRelayVault(syncKey) {
+  if (!PUBLIC_SHARE_DOMAIN) return false;
   if (Date.now() - relayProofAt < RELAY_PROOF_EVERY_MS) return false;
   relayProofAt = Date.now();
   const relayToken = await getRelayToken();
@@ -646,7 +644,7 @@ async function syncCloudItems(deps) {
   }
   const effectiveDeps = deps || cachedDeps || {};
   const syncKey = String(effectiveDeps.syncKey || "").trim();
-  if (!syncKey || syncKey.length < 12) {
+  if (!PUBLIC_SHARE_DOMAIN || !syncKey || syncKey.length < 12) {
     return { ok: false, importedCount: 0, items: loadItems(effectiveDeps.appDataDir) };
   }
 
@@ -702,6 +700,7 @@ async function syncCloudItems(deps) {
           importedCount += 1;
         } else if (
           typeof rem.rawUrl === "string" &&
+          PUBLIC_SHARE_DOMAIN &&
           rem.rawUrl.startsWith(`${PUBLIC_SHARE_DOMAIN}/`) &&
           (rem.sizeBytes || 0) <= RELAY_MAX_DOWNLOAD_BYTES
         ) {
@@ -800,7 +799,7 @@ function deleteClipboardItem(id, appDataDir) {
     } catch {}
   }
   const syncKey = String(cachedDeps?.syncKey || "").trim();
-  if (target && syncKey.length >= 12) {
+  if (target && PUBLIC_SHARE_DOMAIN && syncKey.length >= 12) {
     const slug = makeShortSlug(target.id);
     fetch(`${PUBLIC_SHARE_DOMAIN}/api/kaona-clipboard/items/${encodeURIComponent(slug)}`, {
       method: "DELETE",
@@ -832,7 +831,7 @@ function renderMobileHubHtml(lanUrl, pcName) {
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1"/>
-  <title>Kaona Flow — ${pcName}</title>
+  <title>Kaona Flow</title>
   <style>
     *{box-sizing:border-box}
     body{margin:0;background:#070b0d;color:#ecfeff;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,sans-serif;padding:20px;min-height:100vh}
@@ -901,7 +900,7 @@ function renderDownloadPageHtml(item, rawUrl) {
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1"/>
-  <title>${safeTitle} — Kaona Flow</title>
+  <title>Kaona Flow</title>
   <style>
     *{box-sizing:border-box}
     body{margin:0;background:#070b0d;color:#f0fdfa;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,sans-serif;padding:24px;display:flex;align-items:center;justify-content:center;min-height:100vh}
@@ -928,15 +927,12 @@ function renderDownloadPageHtml(item, rawUrl) {
 }
 
 /**
- * Starts the LAN HTTP receiver/share server + UDP peer radar.
+ * Starts the LAN HTTP server (phone drop page, item links) and the relay polling.
  */
 function startLanHub(deps, onExternalItem) {
   cachedDeps = deps;
   if (typeof onExternalItem === "function") {
     onExternalItemReceivedCb = onExternalItem;
-  }
-  if (typeof deps?.confirmIncomingLanItem === "function") {
-    confirmIncomingLanItemCb = deps.confirmIncomingLanItem;
   }
   if (lanServer) return getLanHubInfo(deps);
 
@@ -952,8 +948,7 @@ function startLanHub(deps, onExternalItem) {
     if (!/^((\d{1,3}\.){3}\d{1,3}|localhost)(:\d{1,5})?$/.test(hostHeader)) {
       return deny(403, "Forbidden host");
     }
-    // No cross-origin browser access: the mobile drop page is same-origin, native peers
-    // (other Kaona Capture instances) send neither Origin nor Sec-Fetch-Site.
+    // No cross-origin browser access: the mobile drop page is same-origin.
     if (req.method !== "GET" && req.method !== "HEAD") {
       const origin = req.headers.origin;
       const fetchSite = String(req.headers["sec-fetch-site"] || "").toLowerCase();
@@ -969,9 +964,9 @@ function startLanHub(deps, onExternalItem) {
     const parsed = new URL(req.url || "/", `http://127.0.0.1:${lanHttpPort}`);
     const pathname = parsed.pathname;
 
-    // Mobile / Peer Drop UI & POST endpoint
-    if (pathname === `/drop/${lanDropToken}` || pathname === "/api/lan/receive") {
-      if (req.method === "GET" && pathname.startsWith("/drop/")) {
+    // Mobile drop page and its POST endpoint: whoever scanned the QR shown on this screen may drop.
+    if (pathname === `/drop/${lanDropToken}`) {
+      if (req.method === "GET") {
         // Relative URL: the page always posts back same-origin, whatever IP it was reached on.
         const postUrl = `/drop/${lanDropToken}`;
         res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
@@ -979,7 +974,6 @@ function startLanHub(deps, onExternalItem) {
         return;
       }
       if (req.method === "POST") {
-        const fromQrDrop = pathname.startsWith("/drop/");
         const chunks = [];
         let total = 0;
         req.on("data", (c) => {
@@ -987,35 +981,12 @@ function startLanHub(deps, onExternalItem) {
           if (total <= 60 * 1024 * 1024) chunks.push(c);
         });
         req.on("end", async () => {
-          let holdsConfirm = false;
           try {
             if (total > 60 * 1024 * 1024) throw new Error("Payload too large");
             const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
             const clean = sanitizeNetworkPayload(body);
             if (!clean.text && !clean.dataBase64 && !clean.dataUrl) {
               throw new Error("Empty payload");
-            }
-            if (!fromQrDrop) {
-              // Unauthenticated peer push: refused unless the user accepts it, one at a time.
-              const confirm = confirmIncomingLanItemCb;
-              if (typeof confirm !== "function") {
-                return deny(403, "Peer drops are disabled");
-              }
-              if (pendingPeerConfirm) {
-                return deny(429, "Another incoming item is waiting for approval");
-              }
-              pendingPeerConfirm = holdsConfirm = true;
-              const approxBytes = clean.dataBase64
-                ? Math.floor((String(clean.dataBase64).length * 3) / 4)
-                : String(clean.text || "").length;
-              const accepted = await confirm({
-                remoteAddress: String(req.socket.remoteAddress || "").replace(/^::ffff:/, ""),
-                deviceName: String(clean.deviceName || "").slice(0, 80),
-                kind: clean.kind || (clean.text ? "text" : "file"),
-                title: String(clean.title || clean.fileName || "").slice(0, 120),
-                approxBytes,
-              });
-              if (!accepted) return deny(403, "Refused by the receiver");
             }
             const added = await addClipboardItem(
               { ...clean, copyLink: false },
@@ -1031,22 +1002,10 @@ function startLanHub(deps, onExternalItem) {
               res.writeHead(400, { "Content-Type": "application/json; charset=utf-8" });
               res.end(JSON.stringify({ ok: false, error: String(err?.message || err) }));
             }
-          } finally {
-            if (holdsConfirm) pendingPeerConfirm = false;
           }
         });
         return;
       }
-    }
-
-    // Challenge-response behind "same key" (verifyLanPeer). The proof is bound to the
-    // address this request reached, and there is none without a sync key (100% Local included).
-    if (pathname === "/api/lan/prove" && req.method === "GET") {
-      const proof = computeLanProof(cachedDeps || deps, parsed.searchParams.get("c"), req.socket.localAddress);
-      if (!proof) return deny(404, "Not found");
-      res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
-      res.end(JSON.stringify({ ok: true, proof }));
-      return;
     }
 
     // Share landing page `/s/<slug>` and raw download `/raw/<slug>`
@@ -1089,10 +1048,8 @@ function startLanHub(deps, onExternalItem) {
       }
     }
 
-    // The machine name only when the user lets it be shown,
-    // like the UDP presence packet.
+    // No machine name here: anyone on the network may ask.
     const about = { ok: true, app: "kaona-clipboard-lan", platform: process.platform };
-    if ((cachedDeps || deps)?.broadcastDeviceName === true) about.deviceName = os.hostname();
     res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
     res.end(JSON.stringify(about));
   });
@@ -1106,7 +1063,6 @@ function startLanHub(deps, onExternalItem) {
     server.listen(portCandidate, "0.0.0.0", () => {
       lanHttpPort = portCandidate;
       lanServer = server;
-      startUdpPeerDiscovery();
       startCloudRelayPolling();
     });
   };
@@ -1125,176 +1081,13 @@ function startCloudRelayPolling() {
       }
     } catch {}
   };
-  setTimeout(poll, 2500);
-  cloudPollInterval = setInterval(poll, 9000);
-}
-
-// The presence packet no longer carries a constant
-// account identifier, and "same key" is shown only after a challenge-response.
-// - accountTag = HMAC(K, "presence|" + nodeId), K derived from the sync key. The nodeId is drawn
-//   again at every hub start, so the tag changes too: no identifier that follows the computer
-//   from one network to another. The tag is only a hint that a peer may share the key.
-// - The hint is checked by GET /api/lan/prove?c=<challenge>: the peer answers
-//   HMAC(K, "proof|" + challenge + "|" + its own address as reached). A replayed packet, or a
-//   proof relayed from another address, does not verify.
-const LAN_PROOF_CHALLENGE_RE = /^[0-9a-f]{32}$/;
-const LAN_PROOF_RETRY_MS = 30000;
-const peerProofAttempts = new Map(); // peer id -> { at, inFlight }
-
-function lanPeerKey(deps) {
-  const syncKey = String(deps?.syncKey || "").trim();
-  if (syncKey.length < 12) return null;
-  return crypto.createHmac("sha256", "kaona-lan-peer-v2").update(syncKey).digest();
-}
-
-function computeLanAccountTag(deps, nodeId) {
-  const key = lanPeerKey(deps);
-  const id = String(nodeId || "");
-  if (!key || !id) return "";
-  return crypto.createHmac("sha256", key).update(`presence|${id}`).digest("hex").slice(0, 24);
-}
-
-function computeLanProof(deps, challenge, responderIp) {
-  const key = lanPeerKey(deps);
-  if (!key || !LAN_PROOF_CHALLENGE_RE.test(String(challenge || ""))) return "";
-  const ip = String(responderIp || "").replace(/^::ffff:/, "");
-  return crypto.createHmac("sha256", key).update(`proof|${challenge}|${ip}`).digest("hex");
-}
-
-/** Asks a peer to prove it holds the same sync key; true only for a valid, fresh proof. */
-async function verifyLanPeer(peer, deps, fetchImpl = fetch) {
-  const port = Number(peer?.port);
-  const ip = String(peer?.ip || "");
-  if (!lanPeerKey(deps) || !/^(\d{1,3}\.){3}\d{1,3}$/.test(ip) || !Number.isInteger(port) || port < 1 || port > 65535) {
-    return false;
-  }
-  const challenge = crypto.randomBytes(16).toString("hex");
-  try {
-    const res = await fetchImpl(`http://${ip}:${port}/api/lan/prove?c=${challenge}`, {
-      signal: AbortSignal.timeout(3000),
-    });
-    if (!res.ok) return false;
-    const data = await res.json();
-    const got = Buffer.from(String(data?.proof || ""), "utf8");
-    const want = Buffer.from(computeLanProof(deps, challenge, ip), "utf8");
-    return got.length === want.length && want.length > 0 && crypto.timingSafeEqual(got, want);
-  } catch {
-    return false;
-  }
-}
-
-/** Keeps a proof only while the peer stays at the same address and port. */
-function mergeDiscoveredPeer(prev, next) {
-  if (prev && prev.proven && prev.ip === next.ip && prev.port === next.port && next.tagMatches) {
-    return { ...next, proven: true, sameKaonaId: true };
-  }
-  return next;
-}
-
-function buildUdpPresencePacket({ nodeId, port, deps }) {
-  const payload = {
-    proto: "kaona-localsend-v2",
-    nodeId,
-    platform: process.platform,
-    port,
-    accountTag: computeLanAccountTag(deps, nodeId),
-  };
-  if (deps?.broadcastDeviceName === true) {
-    payload.deviceName = os.hostname();
-  }
-  return payload;
-}
-
-function parseUdpPresencePacket(msg, rinfo, selfNodeId, localDeps) {
-  const data = JSON.parse(String(msg || ""));
-  if (
-    !data ||
-    (data.proto !== "kaona-localsend-v2" && data.proto !== "kaona-localsend-v1") ||
-    !data.nodeId ||
-    data.nodeId === selfNodeId
-  ) {
-    return null;
-  }
-  const id = String(data.nodeId).slice(0, 64);
-  const localTag = computeLanAccountTag(localDeps, id);
-  const remoteTag = String(data.accountTag || "");
-  return {
-    id,
-    deviceName: data.deviceName
-      ? String(data.deviceName).slice(0, 64)
-      : rinfo?.address || `Kaona (${String(data.platform || "device").slice(0, 16)})`,
-    platform: String(data.platform || "device").slice(0, 24),
-    ip: rinfo?.address || "",
-    port: Number(data.port) || 18770,
-    // A hint only: a packet can be replayed. "Same key" waits for verifyLanPeer.
-    tagMatches: Boolean(localTag && remoteTag && remoteTag === localTag),
-    proven: false,
-    sameKaonaId: false,
-    lastSeen: Date.now(),
-  };
-}
-
-/** Starts a challenge-response for a peer whose tag matches, at most every 30 s per peer. */
-function maybeVerifyPeer(peer) {
-  if (!peer.tagMatches || peer.proven) return;
-  const now = Date.now();
-  const attempt = peerProofAttempts.get(peer.id);
-  if (attempt && (attempt.inFlight || now - attempt.at < LAN_PROOF_RETRY_MS)) return;
-  peerProofAttempts.set(peer.id, { at: now, inFlight: true });
-  verifyLanPeer(peer, cachedDeps)
-    .then((ok) => {
-      const cur = discoveredPeers.get(peer.id);
-      if (ok && cur && cur.ip === peer.ip && cur.port === peer.port) {
-        discoveredPeers.set(peer.id, { ...cur, proven: true, sameKaonaId: true });
-      }
-    })
-    .catch(() => {})
-    .finally(() => peerProofAttempts.set(peer.id, { at: Date.now(), inFlight: false }));
-}
-
-function startUdpPeerDiscovery() {
-  if (udpSocket) return;
-  try {
-    const sock = dgram.createSocket({ type: "udp4", reuseAddr: true });
-    const selfNodeId = `node_${crypto.randomBytes(8).toString("hex")}`;
-
-    sock.on("error", () => {});
-    sock.on("message", (msg, rinfo) => {
-      try {
-        const parsed = parseUdpPresencePacket(msg, rinfo, selfNodeId, cachedDeps);
-        if (parsed) {
-          const peer = mergeDiscoveredPeer(discoveredPeers.get(parsed.id), parsed);
-          discoveredPeers.set(peer.id, peer);
-          maybeVerifyPeer(peer);
-        }
-      } catch {}
-    });
-
-    sock.bind(LAN_UDP_PORT, () => {
-      try {
-        sock.setBroadcast(true);
-      } catch {}
-      const broadcastPresence = () => {
-        try {
-          const packet = Buffer.from(
-            JSON.stringify(
-              buildUdpPresencePacket({
-                nodeId: selfNodeId,
-                port: lanHttpPort,
-                deps: cachedDeps,
-              })
-            ),
-            "utf8"
-          );
-          sock.send(packet, 0, packet.length, LAN_UDP_PORT, "255.255.255.255");
-        } catch {}
-      };
-      broadcastPresence();
-      announceInterval = setInterval(broadcastPresence, 6000);
-    });
-
-    udpSocket = sock;
-  } catch {}
+  // The first poll waits for the app to finish opening (after-startup.cjs).
+  cloudPollInterval = true;
+  cancelCloudPollStart = afterStartup(() => {
+    cancelCloudPollStart = null;
+    poll();
+    cloudPollInterval = setInterval(poll, 9000);
+  }, CLIPBOARD_POLL_AFTER_MS);
 }
 
 function getLanHubInfo(deps) {
@@ -1304,22 +1097,14 @@ function getLanHubInfo(deps) {
   const dropUrl = `http://${lanIp}:${lanHttpPort}/drop/${lanDropToken}`;
   const qrSvg = generateQrSvg(dropUrl, { fg: "#042f2e", bg: "#ecfeff" }) || "";
   const syncKey = String(effectiveDeps.syncKey || "").trim();
-  const iphoneHubUrl =
-    syncKey.length >= 12
+  const iphoneHubUrl = !PUBLIC_SHARE_DOMAIN
+    ? ""
+    : syncKey.length >= 12
       ? `${PUBLIC_SHARE_DOMAIN}/clip#key=${encodeURIComponent(syncKey)}`
       : `${PUBLIC_SHARE_DOMAIN}/clip`;
-  const iphoneQrSvg =
-    generateQrSvg(iphoneHubUrl, { fg: "#042f2e", bg: "#ecfeff" }) || "";
-  const now = Date.now();
-  const peers = [];
-  for (const [k, p] of discoveredPeers.entries()) {
-    if (now - p.lastSeen > 25000) {
-      discoveredPeers.delete(k);
-      peerProofAttempts.delete(k);
-    } else {
-      peers.push(p);
-    }
-  }
+  const iphoneQrSvg = iphoneHubUrl
+    ? generateQrSvg(iphoneHubUrl, { fg: "#042f2e", bg: "#ecfeff" }) || ""
+    : "";
   return {
     ok: true,
     deviceName: os.hostname(),
@@ -1331,7 +1116,6 @@ function getLanHubInfo(deps) {
     iphoneQrSvg,
     cloudRelayLive: true,
     qrSvg,
-    peers,
   };
 }
 
@@ -1342,61 +1126,15 @@ function getQrForUrl(url) {
   };
 }
 
-async function sendItemToLanPeer(itemId, peerIp, peerPort, appDataDir) {
-  const items = loadItems(appDataDir);
-  const item = items.find((x) => x.id === itemId);
-  if (!item) return { ok: false, error: "Item not found" };
-
-  let dataBase64;
-  if (item.filePath && fs.existsSync(item.filePath)) {
-    const st = fs.statSync(item.filePath);
-    if (st.size <= 50 * 1024 * 1024) {
-      dataBase64 = fs.readFileSync(item.filePath).toString("base64");
-    }
-  }
-
-  try {
-    const res = await fetch(`http://${peerIp}:${Number(peerPort) || 18770}/api/lan/receive`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        kind: item.kind,
-        title: item.title,
-        text: item.textPreview,
-        fileName: item.fileName || (item.filePath ? path.basename(item.filePath) : undefined),
-        mimeType: item.mimeType,
-        dataBase64,
-        deviceName: os.hostname(),
-      }),
-      // The receiver asks its user to accept the item first (up to 60 s).
-      signal: AbortSignal.timeout(75000),
-    });
-    if (res.status === 403 || res.status === 429) {
-      return { ok: false, refused: true, error: (await res.text().catch(() => "")) || "Refused" };
-    }
-    return { ok: res.ok };
-  } catch (err) {
-    return { ok: false, error: String(err) };
-  }
-}
-
 function stopLanHub() {
+  if (cancelCloudPollStart) {
+    cancelCloudPollStart();
+    cancelCloudPollStart = null;
+  }
   if (cloudPollInterval) {
-    clearInterval(cloudPollInterval);
+    if (cloudPollInterval !== true) clearInterval(cloudPollInterval);
     cloudPollInterval = null;
   }
-  if (announceInterval) {
-    clearInterval(announceInterval);
-    announceInterval = null;
-  }
-  if (udpSocket) {
-    try {
-      udpSocket.close();
-    } catch {}
-    udpSocket = null;
-  }
-  discoveredPeers.clear();
-  peerProofAttempts.clear();
   if (lanServer) {
     try {
       lanServer.close();
@@ -1426,12 +1164,5 @@ module.exports = {
   startLanHub,
   getLanHubInfo,
   getQrForUrl,
-  sendItemToLanPeer,
   stopLanHub,
-  computeLanAccountTag,
-  computeLanProof,
-  verifyLanPeer,
-  mergeDiscoveredPeer,
-  buildUdpPresencePacket,
-  parseUdpPresencePacket,
 };

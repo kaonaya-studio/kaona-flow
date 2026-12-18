@@ -422,6 +422,22 @@ private enum WatchKeychain {
     }
 }
 
+/// Service addresses of the build, from the watch app's Info.plist (hosts only). A missing or
+/// invalid host gives no URL: the feature is off and nothing is sent.
+enum KaonaWatchServices {
+    static func origin(infoKey: String) -> String {
+        let host = ((Bundle.main.object(forInfoDictionaryKey: infoKey) as? String) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard host.range(of: #"^[a-z0-9.-]+\.[a-z0-9-]+$"#, options: .regularExpression) != nil else { return "" }
+        return "https://" + host
+    }
+
+    static func url(infoKey: String, path: String) -> URL? {
+        let base = origin(infoKey: infoKey)
+        return base.isEmpty ? nil : URL(string: base + path)
+    }
+}
+
 // MARK: - Main Watch Voice & Cloud Coordinator
 @MainActor
 final class KaonaWatchStore: ObservableObject {
@@ -447,7 +463,9 @@ final class KaonaWatchStore: ObservableObject {
     @Published var localePreference: String = "auto"
 
     private let defaults: UserDefaults = UserDefaults(suiteName: "group.fr.lucasmoreau.kaonaspeech") ?? .standard
-    private let kaonaApiBase = "https://kaona-api.lucasmoreau.fr"
+    // Kaona ID server and bug-report relay of the build: hosts from the watch app's Info.plist
+    // (KaonaApiHost, KaonaRelayHost, see Config/Kaona.xcconfig). Missing: the feature is off.
+    private func kaonaApiURL(_ path: String) -> URL? { KaonaWatchServices.url(infoKey: "KaonaApiHost", path: path) }
     private static let tokenKey = "kaona_id_token"
 
     /// Keychain only: the UserDefaults copy of older versions is removed once the Keychain has it.
@@ -786,8 +804,10 @@ final class KaonaWatchStore: ObservableObject {
     // MARK: - Kaona ID Quick Pairing (6-Digit Code) & Cloud Sync
     func requestPairingCode(email: String) async throws {
         let cleanEmail = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard cleanEmail.contains("@"),
-              let url = URL(string: "\(kaonaApiBase)/v1/auth/magic-link") else {
+        guard let url = kaonaApiURL("/v1/auth/magic-link") else {
+            throw NSError(domain: "KaonaWatch", code: 503, userInfo: [NSLocalizedDescriptionKey: "Kaona ID is not configured in this build"])
+        }
+        guard cleanEmail.contains("@") else {
             throw NSError(domain: "KaonaWatch", code: 400, userInfo: [NSLocalizedDescriptionKey: "Invalid email"])
         }
         var req = URLRequest(url: url)
@@ -804,7 +824,7 @@ final class KaonaWatchStore: ObservableObject {
     func verifyPairingCode(email: String, code: String) async throws {
         let cleanEmail = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let cleanCode = code.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let url = URL(string: "\(kaonaApiBase)/v1/auth/magic-link/verify") else { return }
+        guard let url = kaonaApiURL("/v1/auth/magic-link/verify") else { return }
 
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
@@ -838,7 +858,7 @@ final class KaonaWatchStore: ObservableObject {
         defer { isSyncingCloud = false }
 
         // 1. Fetch Groq / Gemini API keys from Kaona ID
-        if let keysURL = URL(string: "\(kaonaApiBase)/v1/me/speech/keys") {
+        if let keysURL = kaonaApiURL("/v1/me/speech/keys") {
             var req = URLRequest(url: keysURL)
             req.timeoutInterval = 10.0
             req.setValue("Bearer \(kaonaIdToken)", forHTTPHeaderField: "Authorization")
@@ -858,7 +878,7 @@ final class KaonaWatchStore: ObservableObject {
         }
 
         // 2. Fetch recent notes from Kaona ID
-        if let syncURL = URL(string: "\(kaonaApiBase)/v1/me/speech?since=0") {
+        if let syncURL = kaonaApiURL("/v1/me/speech?since=0") {
             var req = URLRequest(url: syncURL)
             req.timeoutInterval = 12.0
             req.setValue("Bearer \(kaonaIdToken)", forHTTPHeaderField: "Authorization")
@@ -890,7 +910,7 @@ final class KaonaWatchStore: ObservableObject {
 
     private func pushNoteToKaonaCloud(_ note: WatchNoteItem) async {
         guard !kaonaIdToken.isEmpty,
-              let url = URL(string: "\(kaonaApiBase)/v1/me/speech") else { return }
+              let url = kaonaApiURL("/v1/me/speech") else { return }
         let digest = Insecure.SHA1.hash(data: Data(note.id.lowercased().utf8))
         let shaId = digest.map { String(format: "%02x", $0) }.joined()
 
@@ -1038,8 +1058,10 @@ final class KaonaWatchStore: ObservableObject {
     // MARK: - Secure Bug Relay to the Kaona team (no webhook in the binary)
     func submitBugReport(category: String, message: String, contact: String) async throws {
         let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.count >= 8,
-              let url = URL(string: "https://os.lucasmoreau.fr/api/kaona-os/bug-report") else {
+        guard let url = KaonaWatchServices.url(infoKey: "KaonaRelayHost", path: "/api/kaona-os/bug-report") else {
+            throw NSError(domain: "KaonaWatchBug", code: 503, userInfo: [NSLocalizedDescriptionKey: "Bug reports are not configured in this build"])
+        }
+        guard trimmed.count >= 8 else {
             throw NSError(domain: "KaonaWatchBug", code: 400, userInfo: [NSLocalizedDescriptionKey: "Min 8 chars"])
         }
         var req = URLRequest(url: url)
@@ -1457,7 +1479,7 @@ private struct WatchSettingsSheet: View {
     }
 }
 
-// MARK: - Secure Bug Report Sheet (-> https://os.lucasmoreau.fr/api/kaona-os/bug-report)
+// MARK: - Secure Bug Report Sheet (-> <relay>/api/kaona-os/bug-report)
 private struct WatchBugReportSheet: View {
     @ObservedObject var store: KaonaWatchStore
     @Environment(\.dismiss) private var dismiss

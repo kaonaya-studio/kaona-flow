@@ -18,13 +18,13 @@ import javax.crypto.spec.GCMParameterSpec
  * Kaona Clipboard on Android, v1 (relay only).
  *
  * Pairing: the desktop's Kaona Clipboard shows a QR code for the relay,
- * `https://os.lucasmoreau.fr/clip#key=<syncKey>`. The phone's camera reads it; the link is then
+ * `<relay>/clip#key=<syncKey>` (relay: [KaonaServices.relayBase]). The phone's camera reads it; the link is then
  * shared to Kaona Flow (or pasted in Continuity & ID). The sync key is kept encrypted with an
  * AES-GCM key of the Android Keystore, never in clear in the preferences.
  *
  * Sending: what is shared to Kaona Flow goes to the relay `POST /api/kaona-clipboard/share` with
  * the `X-Kaona-Sync-Key` header, the same call as the desktop. The desktop imports it from the
- * relay (it polls every 9 s while its hub is on). Direct LAN sending (kaona-localsend-v2) is v2.
+ * relay (it polls every 9 s while its hub is on). Direct LAN sending from the phone is not done.
  *
  * Receiving: Continuity & ID lists the vault with `GET /api/kaona-clipboard/items` (same key, same
  * call as the desktop's import) and offers a Copy button per clip: the text, or the link of a file.
@@ -32,9 +32,10 @@ import javax.crypto.spec.GCMParameterSpec
  */
 object KaonaClipboard {
 
-    const val RELAY_BASE = "https://os.lucasmoreau.fr"
-    const val SHARE_ENDPOINT = "$RELAY_BASE/api/kaona-clipboard/share"
-    const val ITEMS_ENDPOINT = "$RELAY_BASE/api/kaona-clipboard/items"
+    /** The relay's endpoints, or "" when the build has no relay (then nothing is sent or fetched). */
+    val SHARE_ENDPOINT: String get() = KaonaServices.relayBase.let { if (it.isEmpty()) "" else "$it/api/kaona-clipboard/share" }
+    val ITEMS_ENDPOINT: String get() = KaonaServices.relayBase.let { if (it.isEmpty()) "" else "$it/api/kaona-clipboard/items" }
+    const val NOT_CONFIGURED = "service not configured"
     /** Largest file sent: the relay refuses (413) a file over its MAX_UPLOAD_MB, 20 MB by default,
      *  counted once decoded, as the desktop's RELAY_MAX_FILE_BYTES. A bigger one is refused here. */
     const val MAX_ITEM_BYTES = 20L * 1024 * 1024
@@ -44,17 +45,22 @@ object KaonaClipboard {
     private const val PREF_KEY_ENC = "sync_key_enc"
     private const val KEYSTORE_ALIAS = "kaona_clipboard_sync_v1"
 
-    private val PAIRING_RE =
-        // A whole link on its own (start or whitespace before, end or whitespace after): one
-        // nested inside another URL (`…?u=https://os…/clip#key=`) must not pair the phone.
-        Regex("""(?:^|\s)https://(?:os|kaona)\.lucasmoreau\.fr/clip/?(?:\?[^#\s]*)?#key=([A-Za-z0-9%_.~-]+)(?=\s|$)""")
+    /**
+     * A whole link on the relay's host on its own (start or whitespace before, end or whitespace
+     * after): one nested inside another URL (`…?u=https://<relay>/clip#key=`) must not pair the
+     * phone. Null when the build has no relay: nothing pairs.
+     */
+    private fun pairingRe(): Regex? {
+        val host = KaonaServices.relayHost.ifEmpty { return null }
+        return Regex("""(?:^|\s)https://""" + Regex.escape(host) + """/clip/?(?:\?[^#\s]*)?#key=([A-Za-z0-9%_.~-]+)(?=\s|$)""")
+    }
     private val KEY_RE = Regex("^[A-Za-z0-9_-]{12,128}$")
 
     // ---------------------------------------------------------------- pure helpers (unit tested)
 
-    /** The sync key carried by a pairing link inside [text], or null. Only the official hosts. */
+    /** The sync key carried by a pairing link inside [text], or null. Only the relay's host. */
     fun parsePairingKey(text: String?): String? {
-        val m = PAIRING_RE.find(text ?: return null) ?: return null
+        val m = (pairingRe() ?: return null).find(text ?: return null) ?: return null
         val key = try {
             URLDecoder.decode(m.groupValues[1], "UTF-8").trim()
         } catch (_: Exception) {
@@ -205,12 +211,13 @@ object KaonaClipboard {
 
     /** Sends [item]; returns null on success, otherwise a short error. Never call on the UI thread. */
     fun upload(syncKey: String, item: Item): String? {
+        val endpoint = SHARE_ENDPOINT.ifEmpty { return NOT_CONFIGURED }
         val body = buildPayload(item, newSlug(), System.currentTimeMillis()) {
             Base64.encodeToString(it, Base64.NO_WRAP)
         }.toByteArray(Charsets.UTF_8)
         var conn: HttpURLConnection? = null
         return try {
-            conn = (URL(SHARE_ENDPOINT).openConnection() as HttpURLConnection).apply {
+            conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 10000
                 readTimeout = 30000
@@ -252,7 +259,11 @@ object KaonaClipboard {
 
     const val MAX_LISTED_CLIPS = 20
     private const val MAX_LIST_BYTES = 2 * 1024 * 1024
-    private val OFFICIAL_LINK_RE = Regex("""^https://(?:os|kaona)\.lucasmoreau\.fr/[^\s]*$""")
+    /** A link on the relay's host, or null when the build has no relay (no link is kept). */
+    private fun officialLinkRe(): Regex? {
+        val host = KaonaServices.relayHost.ifEmpty { return null }
+        return Regex("""^https://""" + Regex.escape(host) + """/[^\s]*$""")
+    }
     private val SLUG_RE = Regex("^[A-Za-z0-9_-]{1,80}$")
 
     /** Removes control characters except line breaks and tabs, then cuts at [max] characters. */
@@ -292,7 +303,7 @@ object KaonaClipboard {
                 ?: fileName
                 ?: text?.trim()?.lineSequence()?.firstOrNull()?.take(64)
                 ?: kind
-            val share = str("shareUrl")?.trim()?.takeIf { OFFICIAL_LINK_RE.matches(it) }
+            val share = str("shareUrl")?.trim()?.takeIf { link -> officialLinkRe()?.matches(link) == true }
             val clip = RemoteClip(
                 slug = slug,
                 kind = kind,
@@ -315,9 +326,10 @@ object KaonaClipboard {
      * Never call on the UI thread, nor in 100% Local mode (the caller checks it).
      */
     fun fetchItems(syncKey: String): Fetch {
+        val endpoint = ITEMS_ENDPOINT.ifEmpty { return Fetch(emptyList(), NOT_CONFIGURED) }
         var conn: HttpURLConnection? = null
         return try {
-            conn = (URL(ITEMS_ENDPOINT).openConnection() as HttpURLConnection).apply {
+            conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = 10000
                 readTimeout = 15000
@@ -360,7 +372,7 @@ object KaonaClipboard {
             "desc" to "Send what you share from this phone to your computers. On the computer, open Kaona Clipboard, turn on the hub and scan the relay QR code with your camera, then share the link to Kaona Flow (or paste it here).",
             "paired" to "✓ Paired with your computers",
             "not_paired" to "Not paired",
-            "paste_hint" to "Pairing link (https://os.lucasmoreau.fr/clip#key=…)",
+            "paste_hint" to "Pairing link (…/clip#key=…)",
             "pair_btn" to "Pair",
             "unpair_btn" to "Unpair",
             "pair_ok" to "Kaona Clipboard paired",
@@ -391,7 +403,7 @@ object KaonaClipboard {
             "desc" to "Envoie vers tes ordinateurs ce que tu partages depuis ce téléphone. Sur l'ordinateur, ouvre Kaona Clipboard, allume le hub et scanne le QR code du relais avec l'appareil photo, puis partage le lien vers Kaona Flow (ou colle-le ici).",
             "paired" to "✓ Appairé avec tes ordinateurs",
             "not_paired" to "Non appairé",
-            "paste_hint" to "Lien d'appairage (https://os.lucasmoreau.fr/clip#key=…)",
+            "paste_hint" to "Lien d'appairage (…/clip#key=…)",
             "pair_btn" to "Appairer",
             "unpair_btn" to "Désappairer",
             "pair_ok" to "Kaona Clipboard appairé",
@@ -420,7 +432,7 @@ object KaonaClipboard {
         "es" to mapOf(
             "desc" to "Envía a tus ordenadores lo que compartes desde este teléfono. En el ordenador, abre Kaona Clipboard, activa el hub y escanea el código QR del relé con la cámara; luego comparte el enlace con Kaona Flow (o pégalo aquí).",
             "paired" to "✓ Vinculado con tus ordenadores", "not_paired" to "Sin vincular",
-            "paste_hint" to "Enlace de vinculación (https://os.lucasmoreau.fr/clip#key=…)",
+            "paste_hint" to "Enlace de vinculación (…/clip#key=…)",
             "pair_btn" to "Vincular", "unpair_btn" to "Desvincular", "pair_ok" to "Kaona Clipboard vinculado",
             "pair_invalid" to "No es un enlace de vinculación de Kaona Clipboard",
             "pair_confirm" to "¿Vincular este teléfono con el ordenador que mostró este enlace? Lo que compartas con Kaona Flow irá a su Kaona Clipboard.",
@@ -443,7 +455,7 @@ object KaonaClipboard {
         "de" to mapOf(
             "desc" to "Sende, was du von diesem Telefon teilst, an deine Computer. Öffne am Computer Kaona Clipboard, schalte den Hub ein und scanne den Relay-QR-Code mit der Kamera; teile den Link dann mit Kaona Flow (oder füge ihn hier ein).",
             "paired" to "✓ Mit deinen Computern gekoppelt", "not_paired" to "Nicht gekoppelt",
-            "paste_hint" to "Kopplungslink (https://os.lucasmoreau.fr/clip#key=…)",
+            "paste_hint" to "Kopplungslink (…/clip#key=…)",
             "pair_btn" to "Koppeln", "unpair_btn" to "Entkoppeln", "pair_ok" to "Kaona Clipboard gekoppelt",
             "pair_invalid" to "Das ist kein Kaona-Clipboard-Kopplungslink",
             "pair_confirm" to "Dieses Telefon mit dem Computer koppeln, der diesen Link angezeigt hat? Was du mit Kaona Flow teilst, landet dann in seinem Kaona Clipboard.",
@@ -466,7 +478,7 @@ object KaonaClipboard {
         "it" to mapOf(
             "desc" to "Invia ai tuoi computer ciò che condividi da questo telefono. Sul computer apri Kaona Clipboard, attiva l'hub e scansiona il codice QR del relay con la fotocamera, poi condividi il link con Kaona Flow (o incollalo qui).",
             "paired" to "✓ Associato ai tuoi computer", "not_paired" to "Non associato",
-            "paste_hint" to "Link di associazione (https://os.lucasmoreau.fr/clip#key=…)",
+            "paste_hint" to "Link di associazione (…/clip#key=…)",
             "pair_btn" to "Associa", "unpair_btn" to "Dissocia", "pair_ok" to "Kaona Clipboard associato",
             "pair_invalid" to "Non è un link di associazione di Kaona Clipboard",
             "pair_confirm" to "Associare questo telefono al computer che ha mostrato questo link? Ciò che condividi con Kaona Flow andrà nel suo Kaona Clipboard.",
@@ -489,7 +501,7 @@ object KaonaClipboard {
         "pt" to mapOf(
             "desc" to "Envia para os teus computadores o que partilhas a partir deste telemóvel. No computador, abre o Kaona Clipboard, liga o hub e lê o código QR do relé com a câmara; depois partilha a ligação com o Kaona Flow (ou cola-a aqui).",
             "paired" to "✓ Emparelhado com os teus computadores", "not_paired" to "Não emparelhado",
-            "paste_hint" to "Ligação de emparelhamento (https://os.lucasmoreau.fr/clip#key=…)",
+            "paste_hint" to "Ligação de emparelhamento (…/clip#key=…)",
             "pair_btn" to "Emparelhar", "unpair_btn" to "Desemparelhar", "pair_ok" to "Kaona Clipboard emparelhado",
             "pair_invalid" to "Não é uma ligação de emparelhamento do Kaona Clipboard",
             "pair_confirm" to "Emparelhar este telemóvel com o computador que mostrou esta ligação? O que partilhares com o Kaona Flow irá para o Kaona Clipboard dele.",
@@ -512,7 +524,7 @@ object KaonaClipboard {
         "nl" to mapOf(
             "desc" to "Stuur wat je vanaf deze telefoon deelt naar je computers. Open op de computer Kaona Clipboard, zet de hub aan en scan de relay-QR-code met je camera; deel de link daarna met Kaona Flow (of plak hem hier).",
             "paired" to "✓ Gekoppeld met je computers", "not_paired" to "Niet gekoppeld",
-            "paste_hint" to "Koppelingslink (https://os.lucasmoreau.fr/clip#key=…)",
+            "paste_hint" to "Koppelingslink (…/clip#key=…)",
             "pair_btn" to "Koppelen", "unpair_btn" to "Ontkoppelen", "pair_ok" to "Kaona Clipboard gekoppeld",
             "pair_invalid" to "Dit is geen Kaona Clipboard-koppelingslink",
             "pair_confirm" to "Deze telefoon koppelen met de computer die deze link toonde? Wat je met Kaona Flow deelt, gaat dan naar zijn Kaona Clipboard.",
@@ -535,7 +547,7 @@ object KaonaClipboard {
         "pl" to mapOf(
             "desc" to "Wysyłaj na swoje komputery to, co udostępniasz z tego telefonu. Na komputerze otwórz Kaona Clipboard, włącz hub i zeskanuj aparatem kod QR przekaźnika, a potem udostępnij link do Kaona Flow (lub wklej go tutaj).",
             "paired" to "✓ Sparowano z twoimi komputerami", "not_paired" to "Nie sparowano",
-            "paste_hint" to "Link parowania (https://os.lucasmoreau.fr/clip#key=…)",
+            "paste_hint" to "Link parowania (…/clip#key=…)",
             "pair_btn" to "Sparuj", "unpair_btn" to "Rozłącz", "pair_ok" to "Kaona Clipboard sparowany",
             "pair_invalid" to "To nie jest link parowania Kaona Clipboard",
             "pair_confirm" to "Sparować ten telefon z komputerem, który pokazał ten link? To, co udostępnisz do Kaona Flow, trafi do jego Kaona Clipboard.",
@@ -558,7 +570,7 @@ object KaonaClipboard {
         "tr" to mapOf(
             "desc" to "Bu telefondan paylaştıklarını bilgisayarlarına gönder. Bilgisayarda Kaona Clipboard'u aç, hub'ı aç ve röle QR kodunu kamerayla tara; ardından bağlantıyı Kaona Flow ile paylaş (ya da buraya yapıştır).",
             "paired" to "✓ Bilgisayarlarınla eşlendi", "not_paired" to "Eşlenmedi",
-            "paste_hint" to "Eşleme bağlantısı (https://os.lucasmoreau.fr/clip#key=…)",
+            "paste_hint" to "Eşleme bağlantısı (…/clip#key=…)",
             "pair_btn" to "Eşle", "unpair_btn" to "Eşlemeyi kaldır", "pair_ok" to "Kaona Clipboard eşlendi",
             "pair_invalid" to "Bu bir Kaona Clipboard eşleme bağlantısı değil",
             "pair_confirm" to "Bu telefon, bu bağlantıyı gösteren bilgisayarla eşlensin mi? Kaona Flow ile paylaştıkların onun Kaona Clipboard'una gider.",
@@ -581,7 +593,7 @@ object KaonaClipboard {
         "ru" to mapOf(
             "desc" to "Отправляйте на свои компьютеры то, чем делитесь с этого телефона. На компьютере откройте Kaona Clipboard, включите хаб и отсканируйте камерой QR-код ретранслятора, затем поделитесь ссылкой с Kaona Flow (или вставьте её здесь).",
             "paired" to "✓ Связано с вашими компьютерами", "not_paired" to "Не связано",
-            "paste_hint" to "Ссылка для связывания (https://os.lucasmoreau.fr/clip#key=…)",
+            "paste_hint" to "Ссылка для связывания (…/clip#key=…)",
             "pair_btn" to "Связать", "unpair_btn" to "Отвязать", "pair_ok" to "Kaona Clipboard связан",
             "pair_invalid" to "Это не ссылка для связывания Kaona Clipboard",
             "pair_confirm" to "Связать этот телефон с компьютером, показавшим эту ссылку? То, чем вы поделитесь с Kaona Flow, попадёт в его Kaona Clipboard.",
@@ -604,7 +616,7 @@ object KaonaClipboard {
         "ar" to mapOf(
             "desc" to "أرسل إلى حواسيبك ما تشاركه من هذا الهاتف. على الحاسوب، افتح Kaona Clipboard وشغّل المحور وامسح رمز QR الخاص بالمرحّل بالكاميرا، ثم شارك الرابط مع Kaona Flow (أو الصقه هنا).",
             "paired" to "✓ مقترن بحواسيبك", "not_paired" to "غير مقترن",
-            "paste_hint" to "رابط الاقتران (https://os.lucasmoreau.fr/clip#key=…)",
+            "paste_hint" to "رابط الاقتران (…/clip#key=…)",
             "pair_btn" to "اقتران", "unpair_btn" to "إلغاء الاقتران", "pair_ok" to "تم اقتران Kaona Clipboard",
             "pair_invalid" to "هذا ليس رابط اقتران Kaona Clipboard",
             "pair_confirm" to "هل تريد اقتران هذا الهاتف بالحاسوب الذي عرض هذا الرابط؟ ما تشاركه مع Kaona Flow سيذهب إلى Kaona Clipboard الخاص به.",
@@ -627,7 +639,7 @@ object KaonaClipboard {
         "sv" to mapOf(
             "desc" to "Skicka det du delar från den här telefonen till dina datorer. Öppna Kaona Clipboard på datorn, slå på hubben och skanna reläets QR-kod med kameran; dela sedan länken till Kaona Flow (eller klistra in den här).",
             "paired" to "✓ Kopplad till dina datorer", "not_paired" to "Inte kopplad",
-            "paste_hint" to "Kopplingslänk (https://os.lucasmoreau.fr/clip#key=…)",
+            "paste_hint" to "Kopplingslänk (…/clip#key=…)",
             "pair_btn" to "Koppla", "unpair_btn" to "Koppla från", "pair_ok" to "Kaona Clipboard kopplad",
             "pair_invalid" to "Det här är ingen kopplingslänk för Kaona Clipboard",
             "pair_confirm" to "Koppla den här telefonen till datorn som visade länken? Det du delar till Kaona Flow hamnar då i dess Kaona Clipboard.",
@@ -650,7 +662,7 @@ object KaonaClipboard {
         "ja" to mapOf(
             "desc" to "このスマートフォンから共有したものをパソコンに送ります。パソコンで Kaona Clipboard を開いてハブをオンにし、リレーの QR コードをカメラで読み取ってから、そのリンクを Kaona Flow に共有します（またはここに貼り付けます）。",
             "paired" to "✓ パソコンとペアリング済み", "not_paired" to "未ペアリング",
-            "paste_hint" to "ペアリングリンク (https://os.lucasmoreau.fr/clip#key=…)",
+            "paste_hint" to "ペアリングリンク (…/clip#key=…)",
             "pair_btn" to "ペアリング", "unpair_btn" to "ペアリング解除", "pair_ok" to "Kaona Clipboard をペアリングしました",
             "pair_invalid" to "Kaona Clipboard のペアリングリンクではありません",
             "pair_confirm" to "このリンクを表示したパソコンとこのスマートフォンをペアリングしますか？Kaona Flow に共有したものはそのパソコンの Kaona Clipboard に届きます。",
@@ -673,7 +685,7 @@ object KaonaClipboard {
         "ko" to mapOf(
             "desc" to "이 휴대폰에서 공유한 항목을 컴퓨터로 보냅니다. 컴퓨터에서 Kaona Clipboard를 열고 허브를 켠 뒤 카메라로 릴레이 QR 코드를 스캔하고, 그 링크를 Kaona Flow로 공유하세요(또는 여기에 붙여넣기).",
             "paired" to "✓ 컴퓨터와 페어링됨", "not_paired" to "페어링되지 않음",
-            "paste_hint" to "페어링 링크 (https://os.lucasmoreau.fr/clip#key=…)",
+            "paste_hint" to "페어링 링크 (…/clip#key=…)",
             "pair_btn" to "페어링", "unpair_btn" to "페어링 해제", "pair_ok" to "Kaona Clipboard 페어링됨",
             "pair_invalid" to "Kaona Clipboard 페어링 링크가 아닙니다",
             "pair_confirm" to "이 링크를 표시한 컴퓨터와 이 휴대폰을 페어링할까요? Kaona Flow로 공유한 항목은 그 컴퓨터의 Kaona Clipboard로 전송됩니다.",
@@ -696,7 +708,7 @@ object KaonaClipboard {
         "zh" to mapOf(
             "desc" to "把你从这部手机分享的内容发送到你的电脑。在电脑上打开 Kaona Clipboard，开启中心，用相机扫描中继二维码，然后把链接分享给 Kaona Flow（或粘贴到这里）。",
             "paired" to "✓ 已与你的电脑配对", "not_paired" to "未配对",
-            "paste_hint" to "配对链接 (https://os.lucasmoreau.fr/clip#key=…)",
+            "paste_hint" to "配对链接 (…/clip#key=…)",
             "pair_btn" to "配对", "unpair_btn" to "取消配对", "pair_ok" to "Kaona Clipboard 已配对",
             "pair_invalid" to "这不是 Kaona Clipboard 配对链接",
             "pair_confirm" to "要将这部手机与显示此链接的电脑配对吗？之后你分享给 Kaona Flow 的内容会进入它的 Kaona Clipboard。",

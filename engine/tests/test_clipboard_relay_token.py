@@ -1,4 +1,4 @@
-"""Kaona Clipboard: the engine asks kaona-api for the relay's token and gives the desktop app that
+"""Kaona Clipboard, lot G2: the engine asks kaona-api for the relay's token and gives the desktop app that
 token only, never the Kaona ID session. Without network, without this computer's keyring."""
 
 import unittest

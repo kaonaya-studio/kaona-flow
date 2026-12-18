@@ -1,8 +1,7 @@
 """Projet Xcode de Kaona Flow iPhone : chaque objet a son propre identifiant.
 
-Le 04/12, la traduction hors ligne (#17) a repris A1000046 / F1000032, déjà pris par le Privacy
-Manifest de l'app (#10). Xcode a gardé un seul des deux : KaonaOfflineTranslation.swift n'était
-plus compilé (archive en échec) et le manifeste passait dans les sources au lieu des ressources.
+Deux objets qui partagent un identifiant : Xcode n'en garde qu'un, un fichier source n'est plus compilé
+et le manifeste de confidentialité passe dans les sources au lieu des ressources.
 """
 
 import re

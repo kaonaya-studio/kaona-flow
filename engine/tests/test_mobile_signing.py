@@ -271,7 +271,7 @@ class TestLegacyGatewayV1(_GatewayCase):
         self.assertIn("/api/mobile/prompt-architect/inject", tls_paths)
 
     def test_unicode_digit_timestamp_is_refused_not_crashed(self):
-        # « ² » doit être refusé proprement, sans lever d'exception (pas d'erreur 500).
+        # « ² » passait isdigit() puis int() levait ValueError (erreur 500).
         gw, client = self.make_gateway(tls=False)
         h = self.signed_headers(gw.token, "GET", "/api/mobile/ping")
         for ts in ("²", "¹²³"):
@@ -464,7 +464,8 @@ class TestGatewayV3(_GatewayCase):
         self.assertNotIn(gw.get_pairing_info(issue_code=True)["enrollment_code"], ("", code))
 
     def test_unicode_digits_in_code_count_as_a_failed_attempt(self):
-        # Des chiffres arabes-indiens (non ASCII) comptent comme un essai raté, sans exception.
+        # Des chiffres arabes-indiens passaient isdigit(), puis compare_digest levait
+        # TypeError (chaîne non ASCII) avant que l'essai soit compté.
         gw, client = self.make_gateway()
         code = gw.get_pairing_info(issue_code=True)["enrollment_code"]
         arabic = "".join(chr(0x0660 + int(c)) for c in code)

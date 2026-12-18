@@ -176,7 +176,7 @@ public enum KaonaL10n {
         }
     }
 
-    /// Bilingual spacebar badge (`"FR  EN"`, `"ES  EN"`, `"DE  EN"`, etc.)
+    /// iOS 18 Bilingual Spacebar Badge (`"FR  EN"`, `"ES  EN"`, `"DE  EN"`, etc.)
     public static func bilingualSpaceLabel(
         _ lang: KaonaUILanguage = current,
         layout: KaonaPhysicalLayout? = nil,

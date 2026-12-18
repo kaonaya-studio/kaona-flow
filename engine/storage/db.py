@@ -14,7 +14,7 @@ import struct
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 
 def resolve_user_vault_dir() -> Path:
@@ -242,26 +242,56 @@ INITIAL_STYLE_PROFILES = [
 DEFAULT_OLLAMA_MODEL = "qwen3.5:9b"
 OLLAMA_KEEP_ALIVE = "10m"
 
+# Shortcut defaults of earlier versions. A setting still holding one of them is moved to the
+# current default once (stored value kept as is when the user had changed it).
+LEGACY_SHORTCUT_DEFAULTS: Dict[str, Tuple[str, ...]] = {
+    "shortcut_ptt": ("RightCtrl", "RightAlt"),
+    "shortcut_handsfree": ("Ctrl+Shift+Alt",),
+    "shortcut_command": ("Alt+:",),
+    "shortcut_selection_rewrite": ("Alt+:",),
+    "shortcut_quick_rephrase": ("Alt+;",),
+    "shortcut_quick_rephrase_prev": ("Alt+Shift+;",),
+    "shortcut_context_basket": ("Alt+Shift+!",),
+    "shortcut_conference_bookmark": ("Alt+B",),
+    "shortcut_vision_aware": ("Alt+!",),
+    "shortcut_paste_last": ("Shift+Alt+Z",),
+}
+SHORTCUT_MIGRATION_MARKER = "__shortcut_defaults_v2"
+
+
+def migrate_shortcut_defaults(stored: Dict[str, Any]) -> Dict[str, Any]:
+    """Settings to write so that shortcuts left at an older default take the current one.
+
+    Pure: `stored` is the settings table as read. Shortcuts the user changed are not touched."""
+    changes: Dict[str, Any] = {}
+    norm = lambda v: str(v or "").strip().lower().replace(" ", "")
+    for key, olds in LEGACY_SHORTCUT_DEFAULTS.items():
+        if key in stored and norm(stored[key]) in {norm(o) for o in olds}:
+            changes[key] = DEFAULT_SETTINGS[key]
+    # The second dictation shortcut used to be Ctrl+Win: it is now the main one.
+    if norm(stored.get("shortcut_ptt_alt", "")) == "ctrl+win":
+        main = changes.get("shortcut_ptt", stored.get("shortcut_ptt"))
+        if norm(main) == "ctrl+win":
+            changes["shortcut_ptt_alt"] = ""
+    return changes
+
+
 DEFAULT_SETTINGS: Dict[str, Any] = {
     # Shortcuts (Virtual-Key codes or readable names; supports both!)
-    # Default: Right Control (VK_RCONTROL = 163) or Ctrl+Win for Push-to-Talk,
-    # Ctrl+Shift+Alt (160+162+164) for Hands-Free Toggle,
-    # Right Alt or Ctrl+Shift+Space for Command Mode,
-    # Escape / Shift+Escape for Dismiss,
-    # Shift+Alt+Z for Paste Last Text
-    "shortcut_ptt": "RightCtrl",
-    "shortcut_ptt_alt": "Ctrl+Win",
-    "shortcut_handsfree": "Ctrl+Shift+Alt",
-    "shortcut_command": "Alt+:",
-    "shortcut_selection_rewrite": "Alt+:",
-    "shortcut_quick_rephrase": "Alt+;",
-    "shortcut_quick_rephrase_prev": "Alt+Shift+;",
-    "shortcut_context_basket": "Alt+Shift+!",
-    "shortcut_conference_bookmark": "Alt+B",
-    "shortcut_email_reply": "Alt+M",
-    "shortcut_prompt_architect": "Alt+Shift+A",
-    "shortcut_vision_aware": "Alt+!",
-    "shortcut_paste_last": "Shift+Alt+Z",
+    # Global defaults: hold Ctrl+Win to dictate, Ctrl+Win+Space for hands-free (macOS: Fn and
+    # Fn+Space). Every other action has no default shortcut: an empty value means "none", and any
+    # combination can be assigned in Settings. Shift+Escape cancels a dictation in progress.
+    "shortcut_ptt": "Ctrl+Win",
+    "shortcut_ptt_alt": "",
+    "shortcut_handsfree": "Ctrl+Win+Space",
+    "shortcut_command": "",
+    "shortcut_selection_rewrite": "",
+    "shortcut_quick_rephrase": "",
+    "shortcut_quick_rephrase_prev": "",
+    "shortcut_context_basket": "",
+    "shortcut_conference_bookmark": "",
+    "shortcut_vision_aware": "",
+    "shortcut_paste_last": "",
     "shortcut_dismiss": "Shift+Escape",
     "double_tap_ptt_for_handsfree": True,
     "tap_ptt_to_toggle": True,
@@ -286,10 +316,7 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "deepseek_model": "deepseek-chat",
     "claude_model": "claude-3-5-haiku-latest",
     "openai_model": "gpt-4o-mini",
-    # Prompt Architect, Vision-Aware & Instant Translation
-    "direct_prompt_architect_mode": False,
-    "prompt_architect_default_style": "structured",
-    "prompt_architect_default_ide": "antigravity",
+    # Instant Translation
     "translate_dictation_to": "off",  # 'off' | 'en' | 'fr' | 'es' | 'de' | 'it' | 'pt' | 'ja'
     "voice_translation_commands": True,
     "voice_commands_config": {},
@@ -355,10 +382,6 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "kaona_id_sync_voiceprints": False,
     "user_display_name": "",
     "workspace_roots": [],
-    # Prompt Architect: spoken names for repositories ({"folder-name": ["spoken phrase", ...]})
-    # and extra folder-name prefixes listed first.
-    "spoken_repo_aliases": {},
-    "priority_repo_prefixes": [],
 }
 
 SUPPORTED_UI_LANGUAGES = (
@@ -961,6 +984,20 @@ class DatabaseManager:
                 "INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)",
                 (k, json.dumps(v, ensure_ascii=False)),
             )
+        # Shortcuts left at an older default move to the current one, once.
+        if not conn.execute("SELECT 1 FROM settings WHERE key=?", (SHORTCUT_MIGRATION_MARKER,)).fetchone():
+            stored_rows = conn.execute("SELECT key, value FROM settings WHERE key LIKE 'shortcut\\_%' ESCAPE '\\'").fetchall()
+            stored_values: Dict[str, Any] = {}
+            for row in stored_rows:
+                try:
+                    stored_values[row["key"]] = json.loads(row["value"])
+                except Exception:
+                    stored_values[row["key"]] = row["value"]
+            for k, v in migrate_shortcut_defaults(stored_values).items():
+                conn.execute("UPDATE settings SET value=? WHERE key=?", (json.dumps(v, ensure_ascii=False), k))
+            conn.execute(
+                "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (SHORTCUT_MIGRATION_MARKER, "1")
+            )
         # Upgrade legacy 'fr' default to 'fr+en' bilingual if not yet migrated
         cur_lang = conn.execute("SELECT value FROM settings WHERE key='whisper_language'").fetchone()
         if cur_lang and cur_lang["value"] == '"fr"':
@@ -969,7 +1006,7 @@ class DatabaseManager:
         cur_dismiss = conn.execute("SELECT value FROM settings WHERE key='shortcut_dismiss'").fetchone()
         if cur_dismiss and cur_dismiss["value"] in ('"Escape"', '"Esc"', '"escape"'):
             conn.execute("UPDATE settings SET value=? WHERE key='shortcut_dismiss'", ('"Shift+Escape"',))
-        # Keys never live in kaona_flow.sqlite: drop any leftover vault row
+        # Purge any legacy plaintext API keys backup from SQLite so keys are NEVER stored inside kaona_flow.sqlite
         conn.execute("DELETE FROM settings WHERE key='__api_keys_vault__'")
         # Purge any legacy personal seed items by category without storing personal identifiers in source
         conn.execute(

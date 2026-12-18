@@ -227,7 +227,7 @@ class KaonaGatewayV3Test {
         assertEquals(18768, link.port)
         assertEquals(derFp, link.fingerprint)
         assertEquals("Bureau Camille", link.pcName)
-        // Empreinte en majuscules : mise en minuscules ; Tailscale accepté.
+        // Empreinte en majuscules : mise en minuscules ; plage CGNAT acceptée.
         val upper = KaonaConfigStore.parsePairingUri(v3(host = "100.101.102.103", fp = derFp.uppercase()))
             as? KaonaConfigStore.PairingLink.V3
         assertEquals(derFp, upper?.fingerprint)

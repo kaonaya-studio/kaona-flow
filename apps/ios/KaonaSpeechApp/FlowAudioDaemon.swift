@@ -561,7 +561,7 @@ public final class FlowAudioDaemon: ObservableObject {
         refreshEnergyAndPerfMetrics()
     }
 
-    // MARK: - Non-Blocking Background PC LAN / Tailscale Reachability Probe & Home Wi-Fi Auto-Flush
+    // MARK: - Non-Blocking Background PC LAN / VPN Reachability Probe & Home Wi-Fi Auto-Flush
     public nonisolated static func isPrivateLanEndpoint(_ urlStr: String) -> Bool {
         let trimmed = urlStr.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let host = URL(string: trimmed)?.host?.lowercased(), !host.isEmpty else { return false }

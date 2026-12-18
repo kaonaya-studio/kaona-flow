@@ -64,5 +64,6 @@ native/uipi-bridge/target/
 apps/ios/scripts/.archive-request
 apps/ios/scripts/.archive-result
 
-# Local-only data and code, never committed (apps/ios/generate_xcodeproj.py picks them up when present)
-apps/ios/Private/
+# Service addresses of the private build (apps/desktop/scripts/write-services-config.mjs)
+apps/desktop/electron/services.local.json
+engine/services.local.json

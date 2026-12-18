@@ -35,6 +35,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
 
+from .. import services_config
+from .after_startup import ACCOUNT_SYNC_AFTER_SEC, after_startup
 from ..storage.db import (
     USER_VAULT_DIR,
     SecureStoreUnavailable,
@@ -44,19 +46,18 @@ from ..storage.db import (
     write_secure_file,
 )
 
-# KAONA_API n'est lu qu'en développement (moteur lancé depuis le dépôt git) : dans une
-# version installée, il enverrait le jeton du compte et les données au serveur de son choix.
-_DEV_CHECKOUT = (Path(__file__).resolve().parents[2] / ".git").exists()
-API = (
-    os.environ.get("KAONA_API", "https://kaona-api.lucasmoreau.fr") if _DEV_CHECKOUT else "https://kaona-api.lucasmoreau.fr"
-).rstrip("/")
+# L'adresse vient du build (services_config) : une variable d'environnement ne compte que dans un
+# dépôt git, sinon elle enverrait le jeton du compte au serveur de son choix.
+# Empty when no address is configured (engine/services_config.py): every call then reports it.
+API = services_config.api_base()
 SESSION_TOKEN_PATH = USER_VAULT_DIR / "kaona-id-session.dpapi"
-# Off Windows, the session token's own keyring entry (separate from the "api-keys" entry).
+# Off Windows, the session token's own keyring entry: until 2.6.1 it shared "api-keys" with the BYOK
+# keys, and each overwrote the other.
 SESSION_KEYRING_ENTRY = "kaona-id-session"
 
 # Sign in with the browser. The app id is one of kaona-api's closed list (pairing.js APPS).
 APP_ID = "kaona-flow"
-APPROVE_PAGE = "kaona.lucasmoreau.fr/id/approve"
+APPROVE_PAGE = (services_config.site_host() + "/id/approve") if services_config.site_host() else ""
 # kaona-api's alphabet (src/pairing.js): eight letters and digits that do not look alike, shown ABCD-EFGH.
 _CODE_RE = re.compile(r"^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}-?[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$")
 _POLL_TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{16,200}$")
@@ -66,6 +67,8 @@ CODE_TTL_SEC = 5 * 60
 # each sync started by hand.
 ME_REFRESH_SEC = 6 * 3600
 SYNC_EVERY_SEC = 60
+# The first automatic round waits for the app to finish opening (after_startup.py);
+# signing in wakes the sync at once.
 # Bumped when new kinds travel: an engine that synced with an older version pulls
 # everything again, so what it could not apply then (unknown kinds) arrives now.
 SYNC_FORMAT = 2
@@ -98,6 +101,10 @@ class SessionNotSaved(RuntimeError):
     """A new session could not be written here: it is not kept."""
 
 
+class ServiceNotConfigured(httpx.HTTPError):
+    """No address for kaona-api in this build: nothing is sent."""
+
+
 class ApiError(Exception):
     """An answer of kaona-api with an error status, for the calls that must not touch the stored session."""
 
@@ -110,6 +117,8 @@ def _send(
     method: str, path: str, body: Any = None, token: Optional[str] = None, timeout: float = 20.0
 ) -> Tuple[int, Any]:
     """One request to kaona-api: (status, JSON body or None). Network errors are raised (httpx.HTTPError)."""
+    if not API:
+        raise ServiceNotConfigured("Kaona ID : service non configuré.")
     headers = {"Authorization": f"Bearer {token}"} if token else {}
     with httpx.Client(timeout=timeout) as c:
         r = c.request(method, API + path, json=body, headers=headers)
@@ -122,6 +131,8 @@ def _send(
 
 def approval_url(code: str, locale: Optional[str]) -> str:
     """Kaona ID's approval page, in English or French only. The code stays in the fragment, out of server logs."""
+    if not APPROVE_PAGE:
+        return ""
     lang = "?lang=fr" if (locale or "").lower().startswith("fr") else ""
     return f"https://{APPROVE_PAGE}{lang}#code={code}"
 
@@ -185,14 +196,13 @@ SHARED_SETTINGS = frozenset({
     "pipeline_mode", "whisper_language", "translate_dictation_to", "conference_live_translate_to",
     "remove_fillers", "merge_stutters", "resolve_backtracking", "detect_intonation", "whispering_mode",
     "auto_learn_dictionary", "style_detection_enabled", "voice_commands_config", "voice_translation_commands",
-    "prompt_architect_default_ide", "prompt_architect_default_style", "direct_prompt_architect_mode",
     "play_sound_cues", "ui_theme", "keyboard_layout", "streamer_discreet_mode",
     "show_pill_in_dictation", "show_pill_in_conference", "show_pill_outside_dictation", "oled_auto_hide",
     "live_pill_streaming", "live_cursor_typing",
     "double_tap_ptt_for_handsfree", "tap_ptt_to_toggle",
     "shortcut_handsfree", "shortcut_command", "shortcut_selection_rewrite", "shortcut_quick_rephrase",
-    "shortcut_quick_rephrase_prev", "shortcut_prompt_architect", "shortcut_vision_aware",
-    "shortcut_context_basket", "shortcut_conference_bookmark", "shortcut_email_reply",
+    "shortcut_quick_rephrase_prev", "shortcut_vision_aware",
+    "shortcut_context_basket", "shortcut_conference_bookmark",
     "shortcut_paste_last", "shortcut_dismiss",
 })
 
@@ -337,7 +347,7 @@ class KaonaIdSync:
                     return tok
             except Exception:
                 pass
-        # Migration from the previous storage format (SQLite).
+        # Migration: legacy plaintext in SQLite
         with self.db._lock:
             conn = self.db._connect()
             try:
@@ -363,7 +373,7 @@ class KaonaIdSync:
         self._delete_sqlite_token()
 
     def _migrate_token(self, token: str, weak_file: bool) -> None:
-        """Moves an older copy to where tokens go now. Failing that, the old copy (SQLite,
+        """Moves an older copy to where tokens go now. Failing that, the weak copy (plaintext in SQLite,
         key file) is removed all the same and this run keeps the token in memory."""
         try:
             self._store_token(token)
@@ -425,7 +435,7 @@ class KaonaIdSync:
             "browser_sign_in": browser,
             "browser_sign_in_pending": attempt is not None,
             "browser_sign_in_error": self._browser_error,
-            # From /v1/auth/me: false unless kaona-api says true.
+            # From /v1/auth/me: false unless kaona-api says true (it does not send it yet).
             "is_admin": bool(token) and self._get("is_admin") == "1",
             "session_app": self._get("session_app") if token else None,
             "paused_strict_local": strict_local,
@@ -1137,8 +1147,10 @@ class KaonaIdSync:
         return 0
 
     def run_forever(self) -> None:
+        first_wait = after_startup(ACCOUNT_SYNC_AFTER_SEC)
         while True:
-            self._wake.wait(SYNC_EVERY_SEC)
+            self._wake.wait(first_wait)
+            first_wait = SYNC_EVERY_SEC
             self._wake.clear()
             if self._is_strict_local_only() or not self._get("token"):
                 continue
@@ -1224,6 +1236,6 @@ def install_kaona_id(app: Any, coordinator: Any) -> KaonaIdSync:
 
     install_clipboard_relay(app, sync)
 
+    # No sync.wake() here: an already signed-in session waits ACCOUNT_SYNC_AFTER_SEC (20 s) before its first request.
     threading.Thread(target=sync.run_forever, name="KaonaIdSync", daemon=True).start()
-    sync.wake()
     return sync

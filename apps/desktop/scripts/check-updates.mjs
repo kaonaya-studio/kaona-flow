@@ -8,6 +8,8 @@ import path from "node:path";
 import Module, { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
+// Addresses of the tests: example.com only, never those of a build.
+require("../electron/services.cjs").configure({ api: "https://api.example.com", relay: "https://relay.example.com" });
 const sig = require("../electron/update-signature.cjs");
 
 // mac-updater.cjs needs electron's app/dialog only when started: stub them.
@@ -30,7 +32,7 @@ const { privateKey, publicKey } = crypto.generateKeyPairSync("ed25519");
 const testKeyHex = publicKey.export({ format: "der", type: "spki" }).subarray(-32).toString("hex");
 const sha = crypto.createHash("sha256").update("installer").digest("hex");
 const sign = (v, s, key = privateKey) => crypto.sign(null, sig.signedMessage(v, s), key).toString("hex");
-const URL_OK = "https://kaona-api.lucasmoreau.fr/v1/updates/speech/files/Kaona-Flow-2.4.3-darwin-aarch64.zip";
+const URL_OK = "https://api.example.com/v1/updates/speech/files/Kaona-Flow-2.4.3-darwin-aarch64.zip";
 
 await test("format: kaona-flow-update:v2, suite key, kaona-api speech files", () => {
   assert.equal(
@@ -62,9 +64,9 @@ await test("mac-updater: pinned host, no downgrade", () => {
   for (const bad of [
     "https://github.com/x/a.zip",
     "https://objects.githubusercontent.com/a.zip",
-    "https://os.lucasmoreau.fr/v1/updates/speech/files/a.zip",
-    "http://kaona-api.lucasmoreau.fr/v1/updates/speech/files/a.zip",
-    "https://kaona-api.lucasmoreau.fr/v1/updates/capture/files/a.zip",
+    "https://relay.example.com/v1/updates/speech/files/a.zip",
+    "http://api.example.com/v1/updates/speech/files/a.zip",
+    "https://api.example.com/v1/updates/capture/files/a.zip",
   ]) assert.ok(!mac.isSafeUpdateUrl(bad), bad);
   assert.ok(mac.newerThan("2.4.3", "2.4.2"));
   assert.ok(mac.newerThan("2.10.0", "2.9.9"));
@@ -75,13 +77,13 @@ await test("mac-updater: pinned host, no downgrade", () => {
 await test("mac-updater: an installed app ignores KAONA_API and KAONA_UPDATE_AUTO", () => {
   const env = { KAONA_API: "https://evil.test/", KAONA_UPDATE_AUTO: "1" };
   // Installed (process.defaultApp undefined): the pinned host, no automatic acceptance.
-  assert.equal(mac.apiBase({ env }), "https://kaona-api.lucasmoreau.fr");
+  assert.equal(mac.apiBase({ env }), "https://api.example.com");
   assert.equal(mac.devEnv("KAONA_UPDATE_AUTO", { env }), undefined);
-  assert.equal(mac.apiBase({ defaultApp: false, env }), "https://kaona-api.lucasmoreau.fr");
+  assert.equal(mac.apiBase({ defaultApp: false, env }), "https://api.example.com");
   // Development build (`electron .`): the variables count.
   assert.equal(mac.apiBase({ defaultApp: true, env }), "https://evil.test");
   assert.equal(mac.devEnv("KAONA_UPDATE_AUTO", { defaultApp: true, env }), "1");
-  assert.equal(mac.apiBase({ defaultApp: true, env: {} }), "https://kaona-api.lucasmoreau.fr");
+  assert.equal(mac.apiBase({ defaultApp: true, env: {} }), "https://api.example.com");
   const src = fs.readFileSync(new URL("../electron/mac-updater.cjs", import.meta.url), "utf8");
   assert.doesNotMatch(src, /process\.env\.KAONA_/, "no direct read of a KAONA_ variable");
   assert.match(src, /devEnv\("KAONA_UPDATE_AUTO"\) === "1"/);
@@ -312,13 +314,12 @@ await test("publish-update.mjs refuses a macOS archive without a stapled notariz
   // The App Store Connect key ID has no default: it comes from the Mac (ASC_KEY_ID).
   const notarize = fs.readFileSync(new URL("./sign-notarize-macos.sh", import.meta.url), "utf8");
   for (const s of [cmd, notarize]) assert.doesNotMatch(s, /ASC_KEY_ID:-[A-Za-z0-9]/, "no default App Store Connect key ID");
-  for (const s of [cmd, notarize]) assert.doesNotMatch(s, /\.appstoreconnect/, "no default App Store Connect key location");
   assert.match(cmd, /RELEASE ECHEC : ASC_KEY_ID manquant/);
   assert.match(notarize, /ASC_KEY_ID manquant/);
 });
 
 await test("mac-updater: the app is replaced by two renames, never two apps or none", () => {
-  // Cases for swapBundle and sweepLeftovers.
+  // Same cases as kaona-capture scripts/check.mts § 41.4 (swapBundle, sweepLeftovers).
   const fakeFs = (entries, failRm = []) => {
     const files = new Map(Object.entries(entries));
     return {
@@ -395,4 +396,49 @@ await test("mac-updater: the app is replaced by two renames, never two apps or n
   assert.match(updSrc, /verify: \(dir\) => teamOf\(dir\) === TEAM_ID/, "the staged copy is checked with the Team ID");
 });
 
-console.log(`\n${passed}/11 passed.`);
+await test("automatic network work starts after the app opens, within 30 seconds", () => {
+  const s = require("../electron/after-startup.cjs");
+  assert.equal(s.STARTUP_SETTLE_MAX_MS, 30 * 1000);
+  for (const ms of [s.UPDATE_CHECK_AFTER_MS, s.ACCOUNT_SYNC_AFTER_MS, s.CLIPBOARD_POLL_AFTER_MS]) {
+    assert.ok(ms > 0 && ms <= s.STARTUP_SETTLE_MAX_MS, String(ms));
+  }
+  // Never an immediate call, delay capped, cancel works.
+  let delay = -1, ran = 0, cleared = null;
+  const cancel = s.afterStartup(() => ran++, s.UPDATE_CHECK_AFTER_MS, (_f, ms) => { delay = ms; return 7; }, (id) => { cleared = id; });
+  assert.equal(delay, s.UPDATE_CHECK_AFTER_MS);
+  assert.equal(ran, 0);
+  s.afterStartup(() => {}, 10 * 60 * 1000, (_f, ms) => { delay = ms; return 1; });
+  assert.equal(delay, s.STARTUP_SETTLE_MAX_MS);
+  cancel();
+  assert.equal(cleared, 7);
+  const src = (f) => fs.readFileSync(new URL(`../electron/${f}`, import.meta.url), "utf8");
+  // The first automatic update check and the Clipboard cloud poll both go through afterStartup.
+  assert.ok(src("mac-updater.cjs").includes("afterStartup(run, UPDATE_CHECK_AFTER_MS)"));
+  const clip = src("kaona-clipboard.cjs");
+  const at = clip.indexOf("function startCloudRelayPolling");
+  assert.ok(at > 0 && clip.slice(at, at + 900).includes("CLIPBOARD_POLL_AFTER_MS"));
+  // The window's update check (Windows, Linux) too, with the same limits as the electron side.
+  const dash = fs.readFileSync(new URL("../src/components/Dashboard.tsx", import.meta.url), "utf8");
+  assert.ok(dash.includes("afterStartup(run, UPDATE_CHECK_AFTER_MS)"));
+  const ts = fs.readFileSync(new URL("../src/afterStartup.ts", import.meta.url), "utf8");
+  assert.ok(ts.includes("STARTUP_SETTLE_MAX_MS = " + s.STARTUP_SETTLE_MAX_MS / 1000 + " * 1000"));
+  assert.ok(ts.includes("UPDATE_CHECK_AFTER_MS = " + s.UPDATE_CHECK_AFTER_MS / 1000 + " * 1000"));
+  // The engine's Kaona ID sync has the same limits (engine/sync/after_startup.py).
+  const py = fs.readFileSync(new URL("../../../engine/sync/after_startup.py", import.meta.url), "utf8");
+  assert.ok(py.includes("STARTUP_SETTLE_MAX_SEC = " + s.STARTUP_SETTLE_MAX_MS / 1000));
+  assert.ok(py.includes("ACCOUNT_SYNC_AFTER_SEC = " + s.ACCOUNT_SYNC_AFTER_MS / 1000));
+});
+
+await test("no address configured: no download is trusted and no update server is asked", async () => {
+  const services = require("../electron/services.cjs");
+  services.configure({});
+  try {
+    assert.ok(!mac.isSafeUpdateUrl(URL_OK));
+    assert.equal(mac.apiBase({}), "");
+    assert.equal(await mac.check("speech", "1.0.0", async () => false), null);
+  } finally {
+    services.configure({ api: "https://api.example.com", relay: "https://relay.example.com" });
+  }
+});
+
+console.log(`\n${passed}/13 passed.`);

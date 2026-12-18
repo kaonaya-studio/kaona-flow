@@ -4,33 +4,60 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.After
+import org.junit.Before
 import org.junit.Test
 import java.util.Base64
 
 class KaonaClipboardTest {
 
+    @Before
+    fun relayOfTheTestBuild() = KaonaServices.configure("https://api.example.com", "https://relay.example.com")
+
+    @After
+    fun backToTheBuild() = KaonaServices.configure(null, null)
+
     private val key = "0123456789abcdef0123456789abcdef"
 
     @Test
     fun pairingLinkFromTheDesktopQrIsAccepted() {
-        assertEquals(key, KaonaClipboard.parsePairingKey("https://os.lucasmoreau.fr/clip#key=$key"))
-        assertEquals(key, KaonaClipboard.parsePairingKey("Scanned: https://kaona.lucasmoreau.fr/clip/#key=$key thanks"))
+        assertEquals(key, KaonaClipboard.parsePairingKey("https://relay.example.com/clip#key=$key"))
+        assertEquals(key, KaonaClipboard.parsePairingKey("Scanned: https://relay.example.com/clip/#key=$key thanks"))
     }
 
     @Test
     fun pairingLinkFromAnotherHostIsRefused() {
         assertNull(KaonaClipboard.parsePairingKey("https://evil.example/clip#key=$key"))
-        assertNull(KaonaClipboard.parsePairingKey("https://os.lucasmoreau.fr.evil.example/clip#key=$key"))
-        assertNull(KaonaClipboard.parsePairingKey("http://os.lucasmoreau.fr/clip#key=$key"))
-        assertNull(KaonaClipboard.parsePairingKey("https://os.lucasmoreau.fr/other#key=$key"))
-        assertNull(KaonaClipboard.parsePairingKey("https://evil.example/?u=https://os.lucasmoreau.fr/clip#key=$key"))
-        assertNull(KaonaClipboard.parsePairingKey("https://os.lucasmoreau.fr/clip#key=$key&x=1"))
+        assertNull(KaonaClipboard.parsePairingKey("https://relay.example.com.evil.example/clip#key=$key"))
+        assertNull(KaonaClipboard.parsePairingKey("http://relay.example.com/clip#key=$key"))
+        assertNull(KaonaClipboard.parsePairingKey("https://relay.example.com/other#key=$key"))
+        assertNull(KaonaClipboard.parsePairingKey("https://evil.example/?u=https://relay.example.com/clip#key=$key"))
+        assertNull(KaonaClipboard.parsePairingKey("https://relay.example.com/clip#key=$key&x=1"))
+    }
+
+    @Test
+    fun noRelayInTheBuildPairsNothing() {
+        KaonaServices.configure(null, "")
+        assertNull(KaonaClipboard.parsePairingKey("https://relay.example.com/clip#key=$key"))
+        assertEquals("", KaonaClipboard.SHARE_ENDPOINT)
+        assertEquals("", KaonaClipboard.ITEMS_ENDPOINT)
+        assertEquals(KaonaClipboard.NOT_CONFIGURED, KaonaClipboard.upload(key, KaonaClipboard.Item(text = "x")))
+        assertEquals(KaonaClipboard.NOT_CONFIGURED, KaonaClipboard.fetchItems(key).error)
+    }
+
+    @Test
+    fun onlyHttpsOriginsAreTakenAsServiceAddresses() {
+        for (bad in listOf("http://relay.example.com", "https://relay.example.com/path", "https://u@relay.example.com",
+            "https://relay.example.com:8443", "https://relay.example.com/?q=1", "relay.example.com", "", " ")) {
+            assertEquals(bad, "", KaonaServices.origin(bad))
+        }
+        assertEquals("https://relay.example.com", KaonaServices.origin("HTTPS://Relay.Example.com/"))
     }
 
     @Test
     fun malformedOrShortKeysAreRefused() {
-        assertNull(KaonaClipboard.parsePairingKey("https://os.lucasmoreau.fr/clip#key=short"))
-        assertNull(KaonaClipboard.parsePairingKey("https://os.lucasmoreau.fr/clip#key=abc%22%3Cscript%3E0123456"))
+        assertNull(KaonaClipboard.parsePairingKey("https://relay.example.com/clip#key=short"))
+        assertNull(KaonaClipboard.parsePairingKey("https://relay.example.com/clip#key=abc%22%3Cscript%3E0123456"))
         assertNull(KaonaClipboard.parsePairingKey(null))
         assertNull(KaonaClipboard.parsePairingKey("just some shared text"))
     }

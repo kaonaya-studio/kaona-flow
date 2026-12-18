@@ -116,20 +116,20 @@ export const LiveConferenceTranscript: React.FC<Props> = ({
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => copy(selectionText, "selection")}
             disabled={!selectionText}
-            className={`px-3 py-1.5 rounded-full text-[11px] font-medium flex items-center gap-1.5 cursor-pointer transition disabled:opacity-40 disabled:cursor-default ${btnSecondary}`}
+            className={`px-3 py-1.5 text-[11px] font-medium flex items-center gap-1.5 cursor-pointer transition disabled:opacity-40 disabled:cursor-default ${btnSecondary}`}
           >
             {copied === "selection" ? <Check className="w-3.5 h-3.5" /> : <TextSelect className="w-3.5 h-3.5" />}
-            {copied === "selection" ? t("conf.live.copied") : t("conf.live.copySelection")}
+            <span className="k-lab">{copied === "selection" ? t("conf.live.copied") : t("conf.live.copySelection")}</span>
           </button>
           <button
             type="button"
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => copy(liveTranscriptText(visible, clockOf), "all")}
             disabled={visible.length === 0}
-            className={`px-3 py-1.5 rounded-full text-[11px] font-medium flex items-center gap-1.5 cursor-pointer transition disabled:opacity-40 disabled:cursor-default ${btnSecondary}`}
+            className={`px-3 py-1.5 text-[11px] font-medium flex items-center gap-1.5 cursor-pointer transition disabled:opacity-40 disabled:cursor-default ${btnSecondary}`}
           >
             {copied === "all" ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-            {copied === "all" ? t("conf.live.copied") : t("conf.live.copyAll")}
+            <span className="k-lab">{copied === "all" ? t("conf.live.copied") : t("conf.live.copyAll")}</span>
           </button>
         </div>
       </div>
@@ -171,10 +171,10 @@ export const LiveConferenceTranscript: React.FC<Props> = ({
             type="button"
             onMouseDown={(e) => e.preventDefault()}
             onClick={jumpToLive}
-            className={`absolute bottom-3 right-5 px-3 py-1 rounded-full text-[11px] font-medium flex items-center gap-1 shadow-lg cursor-pointer ${btnSecondary}`}
+            className={`absolute bottom-3 right-5 px-3 py-1 text-[11px] font-medium flex items-center gap-1 shadow-lg cursor-pointer ${btnSecondary}`}
           >
             <ArrowDown className="w-3 h-3" />
-            {t("conf.live.follow")}
+            <span className="k-lab">{t("conf.live.follow")}</span>
           </button>
         )}
       </div>

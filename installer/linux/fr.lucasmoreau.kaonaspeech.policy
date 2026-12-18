@@ -8,7 +8,6 @@
      an administrator password every time (no cached authorization). -->
 <policyconfig>
   <vendor>Kaona Studio</vendor>
-  <vendor_url>https://os.lucasmoreau.fr</vendor_url>
   <action id="fr.lucasmoreau.kaonaspeech.install-update">
     <description>Install a Kaona Flow update</description>
     <description xml:lang="fr">Installer la mise à jour de Kaona Flow</description>

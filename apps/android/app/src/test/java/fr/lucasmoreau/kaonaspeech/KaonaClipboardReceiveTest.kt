@@ -3,10 +3,18 @@ package fr.lucasmoreau.kaonaspeech
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.After
+import org.junit.Before
 import org.junit.Test
 
 /** Kaona Clipboard receiving: the list of `GET /api/kaona-clipboard/items`, as the desktop reads it. */
 class KaonaClipboardReceiveTest {
+
+    @Before
+    fun relayOfTheTestBuild() = KaonaServices.configure("https://api.example.com", "https://relay.example.com")
+
+    @After
+    fun backToTheBuild() = KaonaServices.configure(null, null)
 
     private val slugA = "a".repeat(32)
     private val slugB = "b".repeat(32)
@@ -15,7 +23,7 @@ class KaonaClipboardReceiveTest {
     fun textClipFromTheDesktopIsCopyable() {
         val clips = KaonaClipboard.parseItems(
             """{"items":[{"id":"kc_x_$slugA","slug":"$slugA","kind":"text","title":"Note",""" +
-                """"textPreview":"Hello\nfrom the PC","deviceName":"DESKTOP-42","shareUrl":"https://os.lucasmoreau.fr/s/$slugA"}]}"""
+                """"textPreview":"Hello\nfrom the PC","deviceName":"DESKTOP-42","shareUrl":"https://relay.example.com/s/$slugA"}]}"""
         )
         assertEquals(1, clips.size)
         val c = clips[0]
@@ -29,16 +37,16 @@ class KaonaClipboardReceiveTest {
     @Test
     fun fileClipCopiesItsOfficialLinkOnly() {
         val ok = KaonaClipboard.parseItems(
-            """[{"slug":"$slugA","kind":"image","fileName":"photo.jpg","shareUrl":"https://os.lucasmoreau.fr/s/$slugA"}]"""
+            """[{"slug":"$slugA","kind":"image","fileName":"photo.jpg","shareUrl":"https://relay.example.com/s/$slugA"}]"""
         )
-        assertEquals("https://os.lucasmoreau.fr/s/$slugA", ok.single().copyValue)
+        assertEquals("https://relay.example.com/s/$slugA", ok.single().copyValue)
         assertEquals("photo.jpg", ok.single().title)
 
         // A file whose link is not on an official host has nothing to copy: it is not listed.
         for (bad in listOf(
-            "http://os.lucasmoreau.fr/s/$slugA",
-            "https://os.lucasmoreau.fr.evil.example/s/$slugA",
-            "https://evil.example/?u=https://os.lucasmoreau.fr/s/$slugA",
+            "http://relay.example.com/s/$slugA",
+            "https://relay.example.com.evil.example/s/$slugA",
+            "https://evil.example/?u=https://relay.example.com/s/$slugA",
             "javascript:alert(1)"
         )) {
             val clips = KaonaClipboard.parseItems("""[{"slug":"$slugA","kind":"file","shareUrl":"$bad"}]""")

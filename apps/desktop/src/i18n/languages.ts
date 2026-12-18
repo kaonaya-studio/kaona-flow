@@ -21,26 +21,25 @@ export interface LanguageOption {
   code: SupportedLang;
   nativeName: string;
   englishName: string;
-  flag: string;
   dir: "ltr" | "rtl";
 }
 
 export const UI_LANGUAGES: LanguageOption[] = [
-  { code: "en", nativeName: "English", englishName: "English (Default)", flag: "EN", dir: "ltr" },
-  { code: "fr", nativeName: "Français", englishName: "French", flag: "FR", dir: "ltr" },
-  { code: "es", nativeName: "Español", englishName: "Spanish", flag: "ES", dir: "ltr" },
-  { code: "de", nativeName: "Deutsch", englishName: "German", flag: "DE", dir: "ltr" },
-  { code: "it", nativeName: "Italiano", englishName: "Italian", flag: "IT", dir: "ltr" },
-  { code: "pt", nativeName: "Português", englishName: "Portuguese", flag: "PT", dir: "ltr" },
-  { code: "nl", nativeName: "Nederlands", englishName: "Dutch", flag: "NL", dir: "ltr" },
-  { code: "pl", nativeName: "Polski", englishName: "Polish", flag: "PL", dir: "ltr" },
-  { code: "tr", nativeName: "Türkçe", englishName: "Turkish", flag: "TR", dir: "ltr" },
-  { code: "ru", nativeName: "Русский", englishName: "Russian", flag: "RU", dir: "ltr" },
-  { code: "ar", nativeName: "العربية", englishName: "Arabic", flag: "AR", dir: "rtl" },
-  { code: "sv", nativeName: "Svenska", englishName: "Swedish", flag: "SV", dir: "ltr" },
-  { code: "ja", nativeName: "日本語", englishName: "Japanese", flag: "JA", dir: "ltr" },
-  { code: "ko", nativeName: "한국어", englishName: "Korean", flag: "KO", dir: "ltr" },
-  { code: "zh", nativeName: "简体中文", englishName: "Chinese (Simplified)", flag: "ZH", dir: "ltr" },
+  { code: "en", nativeName: "English", englishName: "English (Default)", dir: "ltr" },
+  { code: "fr", nativeName: "Français", englishName: "French", dir: "ltr" },
+  { code: "es", nativeName: "Español", englishName: "Spanish", dir: "ltr" },
+  { code: "de", nativeName: "Deutsch", englishName: "German", dir: "ltr" },
+  { code: "it", nativeName: "Italiano", englishName: "Italian", dir: "ltr" },
+  { code: "pt", nativeName: "Português", englishName: "Portuguese", dir: "ltr" },
+  { code: "nl", nativeName: "Nederlands", englishName: "Dutch", dir: "ltr" },
+  { code: "pl", nativeName: "Polski", englishName: "Polish", dir: "ltr" },
+  { code: "tr", nativeName: "Türkçe", englishName: "Turkish", dir: "ltr" },
+  { code: "ru", nativeName: "Русский", englishName: "Russian", dir: "ltr" },
+  { code: "ar", nativeName: "العربية", englishName: "Arabic", dir: "rtl" },
+  { code: "sv", nativeName: "Svenska", englishName: "Swedish", dir: "ltr" },
+  { code: "ja", nativeName: "日本語", englishName: "Japanese", dir: "ltr" },
+  { code: "ko", nativeName: "한국어", englishName: "Korean", dir: "ltr" },
+  { code: "zh", nativeName: "简体中文", englishName: "Chinese (Simplified)", dir: "ltr" },
 ];
 
 const SUPPORTED_SET = new Set<string>(UI_LANGUAGES.map((l) => l.code));

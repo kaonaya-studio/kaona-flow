@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { Segmented } from "./Segmented";
 import {
   BookOpen,
   Check,
@@ -154,14 +155,14 @@ export const StudioVoiceAndStorageCards: React.FC<SharedCardThemeProps> = ({
           <div className="space-y-0.5">
             <div className="flex items-center gap-2 flex-wrap">
               <h3 className={`text-sm font-semibold flex items-center gap-1.5 ${textPrimary}`}>
-                <Mic className="w-4 h-4 text-[#c4a8ff]" />
+                <Mic className="w-4 h-4 text-(--kg-tint-ink)" />
                 <span>{t("adv.neuralStudioVoiceFilterGtcrn")}</span>
               </h3>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-[#68bdb0]/20 text-[#9fd9cf]">
+              <span className="k-note">
                 0 MB VRAM • CPU ONNX
               </span>
               {svStatus?.nvidia_broadcast_detected && (
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/20 text-emerald-300">
+                <span className="k-note k-note--ok">
                   NVIDIA Broadcast détecté (anti double-filtre)
                 </span>
               )}
@@ -190,7 +191,7 @@ export const StudioVoiceAndStorageCards: React.FC<SharedCardThemeProps> = ({
               step={0.05}
               value={svStrength}
               onChange={(e) => onUpdateSetting("studio_voice_strength", parseFloat(e.target.value))}
-              className="flex-1 accent-[#c4a8ff] cursor-pointer"
+              className="flex-1 accent-(--kg-tint) cursor-pointer"
             />
             <span className={`text-xs font-mono font-semibold w-10 text-end ${textPrimary}`}>
               {Math.round(svStrength * 100)}%
@@ -204,8 +205,8 @@ export const StudioVoiceAndStorageCards: React.FC<SharedCardThemeProps> = ({
               disabled={abLoading}
               className={`w-full sm:w-auto px-3.5 py-2.5 rounded-xl text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer ${btnSecondary}`}
             >
-              <Volume2 className="w-3.5 h-3.5 text-[#c4a8ff]" />
-              <span>
+              <Volume2 className="w-3.5 h-3.5 text-(--kg-tint-ink)" />
+              <span className="k-lab">
                 {abLoading
                   ? t("adv.enhancing")
                   : t("adv.aBVoicePreview")}
@@ -229,7 +230,7 @@ export const StudioVoiceAndStorageCards: React.FC<SharedCardThemeProps> = ({
               />
             </div>
             <div className="space-y-1">
-              <div className="font-semibold text-[#c4a8ff] flex items-center justify-between">
+              <div className="font-semibold text-(--kg-tint-ink) flex items-center justify-between">
                 <span>B • Studio Voice GTCRN</span>
                 {abPreview.metrics?.noise_floor_drop_db !== undefined && (
                   <span className="font-mono text-[10.5px] text-emerald-300">
@@ -276,7 +277,7 @@ export const StudioVoiceAndStorageCards: React.FC<SharedCardThemeProps> = ({
             <KaonaToggleCheckbox
               checked={settings.audio_opus_compression !== false}
               onChange={(e) => onUpdateSetting("audio_opus_compression", e.target.checked)}
-              className="w-4 h-4 rounded accent-[#c4a8ff] cursor-pointer"
+              className="w-4 h-4 rounded accent-(--kg-tint) cursor-pointer"
             />
             <span>{t("adv.autoCompressToOpus28")}</span>
           </label>
@@ -304,7 +305,7 @@ export const StudioVoiceAndStorageCards: React.FC<SharedCardThemeProps> = ({
                 className={`w-full px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${btnPrimary}`}
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${compressing ? "animate-spin" : ""}`} />
-                <span className="truncate">
+                <span className="k-lab truncate">
                   {compressing
                     ? "Opus…"
                     : t("adv.compressEstimatedopussavingsmbMb", { estimatedOpusSavingsMb: storageStats.estimated_opus_savings_mb })}
@@ -317,7 +318,7 @@ export const StudioVoiceAndStorageCards: React.FC<SharedCardThemeProps> = ({
                 disabled={cleaning}
                 className={`w-full px-3 py-2.5 rounded-xl text-xs font-medium cursor-pointer ${btnSecondary}`}
               >
-                {cleaning ? "…" : t("adv.cleanExpired")}
+                <span className="k-lab">{cleaning ? "…" : t("adv.cleanExpired")}</span>
               </button>
             )}
           </div>
@@ -432,7 +433,7 @@ export const MobileMcpAndOtaCards: React.FC<SharedCardThemeProps & { versionInfo
         <div className="flex items-start justify-between gap-3 flex-wrap">
           <div className="space-y-0.5">
             <h3 className={`text-sm font-semibold flex items-center gap-2 ${textPrimary}`}>
-              <QrCode className="w-4 h-4 text-[#c4a8ff]" />
+              <QrCode className="w-4 h-4 text-(--kg-tint-ink)" />
               <span>
                 {t("adv.mobileQrPairingWirelessContinuity")}
               </span>
@@ -461,9 +462,9 @@ export const MobileMcpAndOtaCards: React.FC<SharedCardThemeProps & { versionInfo
               {pairing.enabled && (
                 <span className="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400 align-middle mr-1.5" />
               )}
-              {pairing.enabled
+              <span className="k-lab">{pairing.enabled
                 ? t("adv.gatewayActivePort", { port: pairing.port })
-                : t("adv.gatewayPaused")}
+                : t("adv.gatewayPaused")}</span>
             </button>
           )}
         </div>
@@ -505,53 +506,25 @@ export const MobileMcpAndOtaCards: React.FC<SharedCardThemeProps & { versionInfo
                     className={`mt-1 px-2 py-0.5 rounded-lg text-[10px] inline-flex items-center gap-1 cursor-pointer ${btnSecondary}`}
                   >
                     <RefreshCw className="w-3 h-3" />
-                    <span>{t("adv.pairingNewCode")}</span>
+                    <span className="k-lab">{t("adv.pairingNewCode")}</span>
                   </button>
                 </div>
               )}
             </div>
 
             <div className="md:col-span-8 space-y-3">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <button
-                  type="button"
-                  onClick={() => setQrMode("native")}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-medium border cursor-pointer inline-flex items-center gap-1.5 ${
-                    qrMode === "native"
-                      ? "bg-[#c4a8ff]/20 border-[#c4a8ff]/55 text-[#e6d8ff]"
-                      : `${bgSubtle} ${textSecondary}`
-                  }`}
-                >
-                  <Smartphone className="w-3.5 h-3.5" />
-                  <span>{t("adv.nativeIosAndroidKeyboard")}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setQrMode("continuity")}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-medium border cursor-pointer inline-flex items-center gap-1.5 ${
-                    qrMode === "continuity"
-                      ? "bg-[#c4a8ff]/20 border-[#c4a8ff]/55 text-[#e6d8ff]"
-                      : `${bgSubtle} ${textSecondary}`
-                  }`}
-                >
-                  <Mic className="w-3.5 h-3.5" />
-                  <span>{t("adv.continuityMicZeroInstallWeb")}</span>
-                </button>
-                {pairing.legacy_enabled && pairing.legacy_deeplink_uri && (
-                  <button
-                    type="button"
-                    onClick={() => setQrMode("legacy")}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-medium border cursor-pointer inline-flex items-center gap-1.5 ${
-                      qrMode === "legacy"
-                        ? "bg-amber-500/15 border-amber-400/50 text-amber-200"
-                        : `${bgSubtle} ${textSecondary}`
-                    }`}
-                  >
-                    <TriangleAlert className="w-3.5 h-3.5" />
-                    <span>{t("adv.pairingLegacyQr")}</span>
-                  </button>
-                )}
-              </div>
+              <Segmented<"native" | "continuity" | "legacy">
+                ariaLabel="QR"
+                value={qrMode}
+                options={[
+                  { id: "native", label: t("adv.nativeIosAndroidKeyboard"), icon: <Smartphone className="w-3.5 h-3.5" /> },
+                  { id: "continuity", label: t("adv.continuityMicZeroInstallWeb"), icon: <Mic className="w-3.5 h-3.5" /> },
+                  ...(pairing.legacy_enabled && pairing.legacy_deeplink_uri
+                    ? [{ id: "legacy" as const, label: t("adv.pairingLegacyQr"), icon: <TriangleAlert className="w-3.5 h-3.5" /> }]
+                    : []),
+                ]}
+                onChange={setQrMode}
+              />
 
               {allIps.length > 1 && (
                 <div className="flex items-center gap-2 text-xs">
@@ -586,7 +559,7 @@ export const MobileMcpAndOtaCards: React.FC<SharedCardThemeProps & { versionInfo
                   className={`px-2.5 py-1 rounded-lg text-[11px] shrink-0 flex items-center gap-1 cursor-pointer ${btnSecondary}`}
                 >
                   {copiedId === "pair_url" ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-                  <span>{copiedId === "pair_url" ? "OK" : t("adv.copy")}</span>
+                  <span className="k-lab">{copiedId === "pair_url" ? "OK" : t("adv.copy")}</span>
                 </button>
               </div>
 
@@ -630,7 +603,7 @@ export const MobileMcpAndOtaCards: React.FC<SharedCardThemeProps & { versionInfo
                         }}
                         className={`px-2 py-0.5 rounded-lg text-[10px] shrink-0 cursor-pointer ${btnSecondary}`}
                       >
-                        {t("adv.pairingRevoke")}
+                        <span className="k-lab">{t("adv.pairingRevoke")}</span>
                       </button>
                     </div>
                   ))}
@@ -654,7 +627,7 @@ export const MobileMcpAndOtaCards: React.FC<SharedCardThemeProps & { versionInfo
                   title={t("adv.pairingResetHint")}
                   className={`px-2.5 py-1 rounded-lg text-[11px] cursor-pointer ${btnSecondary}`}
                 >
-                  {t("adv.pairingReset")}
+                  <span className="k-lab">{t("adv.pairingReset")}</span>
                 </button>
               </div>
 
@@ -724,7 +697,7 @@ export const MobileMcpAndOtaCards: React.FC<SharedCardThemeProps & { versionInfo
               className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${btnPrimary}`}
             >
               {copiedId === "mcp_json" ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-              <span>
+              <span className="k-lab">
                 {copiedId === "mcp_json"
                   ? t("adv.mcpConfigCopied")
                   : t("adv.copyMcpJsonConfig")}
@@ -741,7 +714,7 @@ export const MobileMcpAndOtaCards: React.FC<SharedCardThemeProps & { versionInfo
             <button
               type="button"
               onClick={() => setShowMcpTools((v) => !v)}
-              className="text-[#c4a8ff] hover:underline cursor-pointer"
+              className="text-(--kg-tint-ink) hover:underline cursor-pointer"
             >
               {showMcpTools
                 ? t("adv.hide8McpTools")
@@ -754,7 +727,7 @@ export const MobileMcpAndOtaCards: React.FC<SharedCardThemeProps & { versionInfo
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
             {mcpInfo.tools.map((tool: any) => (
               <div key={tool.name} className={`p-2.5 rounded-xl border text-[11px] ${bgSubtle}`}>
-                <div className="font-mono font-semibold text-[#c4a8ff]">{tool.name}</div>
+                <div className="font-mono font-semibold text-(--kg-tint-ink)">{tool.name}</div>
                 <div className={`mt-0.5 line-clamp-2 ${textSecondary}`}>{tool.description}</div>
               </div>
             ))}
@@ -795,7 +768,7 @@ export const MobileMcpAndOtaCards: React.FC<SharedCardThemeProps & { versionInfo
               className={`px-3.5 py-2 rounded-xl text-xs font-medium flex items-center gap-1.5 cursor-pointer ${btnSecondary}`}
             >
               <RefreshCw className={`w-3.5 h-3.5 ${otaBusy ? "animate-spin" : ""}`} />
-              <span>{t("adv.checkSignedChannel")}</span>
+              <span className="k-lab">{t("adv.checkSignedChannel")}</span>
             </button>
 
             {otaInfo?.update_available && otaInfo?.download_state?.status !== "ready" && (
@@ -806,7 +779,7 @@ export const MobileMcpAndOtaCards: React.FC<SharedCardThemeProps & { versionInfo
                 className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${btnPrimary}`}
               >
                 <Download className="w-3.5 h-3.5" />
-                <span>v{otaInfo.latest_version}</span>
+                <span className="k-lab">v{otaInfo.latest_version}</span>
               </button>
             )}
 
@@ -814,10 +787,10 @@ export const MobileMcpAndOtaCards: React.FC<SharedCardThemeProps & { versionInfo
               <button
                 type="button"
                 onClick={handleApplySignedOta}
-                className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-500 text-black flex items-center gap-1.5 cursor-pointer"
+                className="k-liquid k-liquid--sm flex items-center gap-1.5 cursor-pointer k-liquid--accent"
               >
                 <Sparkles className="w-3.5 h-3.5" />
-                <span>{t("adv.installVerifiedUpdate")}</span>
+                <span className="k-lab">{t("adv.installVerifiedUpdate")}</span>
               </button>
             )}
           </div>
@@ -826,7 +799,7 @@ export const MobileMcpAndOtaCards: React.FC<SharedCardThemeProps & { versionInfo
         {/* A clear "up to date" state (never a reinstall offer), and the notes of an
             available version in 3 to 4 short points. */}
         {otaInfo?.up_to_date && otaInfo?.remote_checked && (
-          <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-emerald-500/12 text-emerald-400 border border-emerald-500/25">
+          <div className="k-note k-note--ok">
             <ShieldCheck className="w-3.5 h-3.5" />
             <span>{t("updates.upToDate", { version: otaInfo.version || versionInfo?.version || "" })}</span>
           </div>
@@ -1009,7 +982,7 @@ export const HardwareModelsAndDiarizationCards: React.FC<SharedCardThemeProps> =
         <div className="flex items-start justify-between gap-3 flex-wrap">
           <div className="space-y-0.5">
             <h3 className={`text-sm font-semibold flex items-center gap-2 ${textPrimary}`}>
-              <Cpu className="w-4 h-4 text-[#c4a8ff]" />
+              <Cpu className="w-4 h-4 text-(--kg-tint-ink)" />
               <span>
                 {t("adv.hardwareProfileLocalFasterWhisper")}
               </span>
@@ -1021,7 +994,7 @@ export const HardwareModelsAndDiarizationCards: React.FC<SharedCardThemeProps> =
           </div>
 
           {hwStatus?.hardware && (
-            <div className="px-3 py-1.5 rounded-xl bg-[#c4a8ff]/15 border border-[#c4a8ff]/35 text-xs font-mono text-[#e6d7ff]">
+            <div className="px-3 py-1.5 rounded-xl bg-(--kg-tint)/15 border border-(--kg-tint)/35 text-xs font-mono text-[#e6d7ff]">
               {hwStatus.hardware.gpu_name}
               {hwStatus.hardware.vram_total_mb > 0
                 ? ` • ${(hwStatus.hardware.vram_total_mb / 1024).toFixed(1)} Go VRAM`
@@ -1053,7 +1026,7 @@ export const HardwareModelsAndDiarizationCards: React.FC<SharedCardThemeProps> =
             </div>
             <div className="w-full h-2 rounded-full bg-black/30 overflow-hidden">
               <div
-                className="h-full bg-gradient-to-r from-[#c4a8ff] to-[#68bdb0] transition-all duration-150"
+                className="h-full bg-gradient-to-r from-(--kg-tint) to-[#68bdb0] transition-all duration-150"
                 style={{ width: `${Math.max(3, whisperDl?.percent || 4)}%` }}
               />
             </div>
@@ -1068,7 +1041,7 @@ export const HardwareModelsAndDiarizationCards: React.FC<SharedCardThemeProps> =
               <div
                 key={m.id}
                 className={`p-3.5 rounded-xl border flex flex-col justify-between gap-2.5 text-xs ${
-                  m.active ? "border-[#c4a8ff]/55 bg-[#c4a8ff]/[0.07]" : bgSubtle
+                  m.active ? "border-(--kg-tint)/55 bg-(--kg-tint)/[0.07]" : bgSubtle
                 }`}
               >
                 <div className="space-y-1">
@@ -1076,7 +1049,7 @@ export const HardwareModelsAndDiarizationCards: React.FC<SharedCardThemeProps> =
                     <span className={`font-mono font-semibold ${textPrimary}`}>{m.id}</span>
                     <div className="flex items-center gap-1">
                       {m.recommended && (
-                        <span className="px-1.5 py-0.5 rounded-md bg-[#c4a8ff]/20 text-[#e4d5ff] text-[10px] font-semibold">
+                        <span className="px-1.5 py-0.5 rounded-md bg-(--kg-tint)/20 text-[#e4d5ff] text-[10px] font-semibold">
                           {t("adv.recommended")}
                         </span>
                       )}
@@ -1109,12 +1082,12 @@ export const HardwareModelsAndDiarizationCards: React.FC<SharedCardThemeProps> =
                     {m.cached ? (
                       <>
                         <Check className="w-3 h-3" />
-                        <span>{t("adv.activate")}</span>
+                        <span className="k-lab">{t("adv.activate")}</span>
                       </>
                     ) : (
                       <>
                         <Download className="w-3 h-3" />
-                        <span>{t("adv.downloadApproxmbMb", { approxMb: m.approx_mb })}</span>
+                        <span className="k-lab">{t("adv.downloadApproxmbMb", { approxMb: m.approx_mb })}</span>
                       </>
                     )}
                   </button>
@@ -1136,7 +1109,7 @@ export const HardwareModelsAndDiarizationCards: React.FC<SharedCardThemeProps> =
                   {t("adv.neuralConferenceSpeakerDiarizationWespea")}
                 </span>
               </h3>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-[#68bdb0]/20 text-[#9fd9cf]">
+              <span className="k-note">
                 0 MB VRAM • CPU ONNX 256-D
               </span>
             </div>
@@ -1161,7 +1134,7 @@ export const HardwareModelsAndDiarizationCards: React.FC<SharedCardThemeProps> =
               className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-55 ${btnPrimary}`}
             >
               <Download className="w-3.5 h-3.5" />
-              <span>
+              <span className="k-lab">
                 {isDiarDownloading
                   ? `${diarStatus?.download?.percent || 0}%…`
                   : t("adv.enableWespeakerOnnx26Mb")}
@@ -1397,13 +1370,13 @@ export const SovereigntyVaultAndUipiCards: React.FC<
           <div className="space-y-0.5 max-w-2xl">
             <div className="flex items-center gap-2 flex-wrap">
               <h3 className={`text-sm font-semibold flex items-center gap-2 ${textPrimary}`}>
-                <Lock className="w-4 h-4 text-[#c4a8ff]" />
+                <Lock className="w-4 h-4 text-(--kg-tint-ink)" />
                 <span>
                   {t("adv.100StrictLocalModeEncrypted")}
                 </span>
               </h3>
               {strictLocal && (
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/20 border border-emerald-400/40 text-emerald-300">
+                <span className="k-state k-state--ok">
                   <Lock className="w-3 h-3 inline-block align-[-2px] mr-0.5" />{t("adv.airGappedActive")}
                 </span>
               )}
@@ -1441,7 +1414,7 @@ export const SovereigntyVaultAndUipiCards: React.FC<
             <KaonaToggleCheckbox
               checked={includeAudio}
               onChange={(e) => setIncludeAudio(e.target.checked)}
-              className="w-4 h-4 rounded accent-[#c4a8ff] cursor-pointer"
+              className="w-4 h-4 rounded accent-(--kg-tint) cursor-pointer"
             />
             <span className="truncate">
               {t("adv.includeAudioAudiosizembMb", { audioSizeMb: vault?.audio_size_mb || 0 })}
@@ -1468,7 +1441,7 @@ export const SovereigntyVaultAndUipiCards: React.FC<
               className={`flex-1 px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 ${btnPrimary}`}
             >
               <Download className="w-3.5 h-3.5" />
-              <span className="truncate">
+              <span className="k-lab truncate">
                 {exporting ? "…" : t("adv.exportBackup")}
               </span>
             </button>
@@ -1487,7 +1460,7 @@ export const SovereigntyVaultAndUipiCards: React.FC<
               className={`px-3 py-2.5 rounded-xl text-xs font-medium flex items-center gap-1.5 cursor-pointer ${btnSecondary}`}
             >
               <Upload className="w-3.5 h-3.5" />
-              <span>{t("adv.restore")}</span>
+              <span className="k-lab">{t("adv.restore")}</span>
             </button>
           </div>
         </div>
@@ -1521,7 +1494,7 @@ export const SovereigntyVaultAndUipiCards: React.FC<
                   onClick={handleUnlockArchivePreview}
                   className={`px-3.5 py-2 rounded-xl text-xs font-semibold cursor-pointer ${btnPrimary}`}
                 >
-                  {t("adv.unlockArchive")}
+                  <span className="k-lab">{t("adv.unlockArchive")}</span>
                 </button>
               </div>
             ) : (
@@ -1543,9 +1516,9 @@ export const SovereigntyVaultAndUipiCards: React.FC<
                     onClick={() => handleExecuteRestore("merge")}
                     className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold cursor-pointer ${btnPrimary}`}
                   >
-                    {restoring
+                    <span className="k-lab">{restoring
                       ? "…"
-                      : t("adv.mergeSafelyRecommended")}
+                      : t("adv.mergeSafelyRecommended")}</span>
                   </button>
                   <button
                     type="button"
@@ -1556,7 +1529,7 @@ export const SovereigntyVaultAndUipiCards: React.FC<
                       t("adv.anAutomaticSnapshotOfYour")
                     }
                   >
-                    {t("adv.fullReplace")}
+                    <span className="k-lab">{t("adv.fullReplace")}</span>
                   </button>
                 </div>
               </div>
@@ -1592,11 +1565,11 @@ export const SovereigntyVaultAndUipiCards: React.FC<
                   </span>
                 </h3>
                 {uipi?.bridge_running || uipi?.engine_elevated ? (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/20 border border-emerald-400/40 text-emerald-300">
+                  <span className="k-state k-state--ok">
                     <span className="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400 align-middle mr-1" />{t("adv.active")}
                   </span>
                 ) : (
-                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono border ${bgSubtle} ${textSecondary}`}>
+                  <span className="k-count">
                     {t("adv.clipboardFallback")}
                   </span>
                 )}
@@ -1619,7 +1592,7 @@ export const SovereigntyVaultAndUipiCards: React.FC<
                 }`}
               >
                 <ShieldCheck className="w-3.5 h-3.5" />
-                <span>
+                <span className="k-lab">
                   {uipiBusy
                     ? "UAC…"
                     : uipi?.bridge_running
@@ -1641,7 +1614,7 @@ export const SovereigntyVaultAndUipiCards: React.FC<
                 onClick={handleUpdateUipi}
                 className={`px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer disabled:opacity-50 ${btnPrimary}`}
               >
-                {uipiBusy ? "UAC…" : t("adv.updateTheBridge")}
+                <span className="k-lab">{uipiBusy ? "UAC…" : t("adv.updateTheBridge")}</span>
               </button>
             </div>
           )}

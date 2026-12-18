@@ -49,7 +49,7 @@ class TestPcAgent(unittest.TestCase):
         self.assertIsNone(_sanitize_http_url("file:///C:/Windows/System32/cmd.exe"))
         self.assertIsNone(_sanitize_http_url("javascript:alert(1)"))
         self.assertIsNone(_sanitize_http_url("ms-msdt:/id PCWDiagnostic"))
-        self.assertEqual(_sanitize_http_url("https://os.lucasmoreau.fr"), "https://os.lucasmoreau.fr")
+        self.assertEqual(_sanitize_http_url("https://relay.example.com"), "https://relay.example.com")
 
     def test_pc_agent_rejects_arbitrary_shell_commands(self):
         plan = _classify_intent_deterministic("supprime tous les fichiers du dossier téléchargements avec powershell")
@@ -58,24 +58,17 @@ class TestPcAgent(unittest.TestCase):
     def test_prompt_architect_spoken_target_detection(self):
         from engine.brain.pc_agent import ZeroTrustPcAgent
 
-        class _SettingsDB(_DummyDB):
-            def get_settings(self):
-                return {"spoken_repo_aliases": {"mon-projet": ["Mon Projet", ""], "bad": "x", 3: ["y"]}}
-
-        class _Coord(_DummyCoord):
-            db = _SettingsDB()
-
-        agent = ZeroTrustPcAgent(_Coord())
+        agent = ZeroTrustPcAgent(_DummyCoord())
         spoken = agent.detect_spoken_prompt_target(
-            "Dans Claude Code sur Mon Projet, j'aimerais qu'on ajoute un filtre.",
+            "Dans Claude Code sur PogoSphere, j'aimerais qu'on ajoute un filtre RemoteTrade.",
             available_repos=[
-                {"name": "mon-projet", "path": r"C:\Users\user\Projects\mon-projet", "is_priority": True},
+                {"name": "pogosphere", "path": r"C:\Users\user\Projects\pogosphere", "is_priority": True},
                 {"name": "kaona-flow", "path": r"C:\Users\user\Projects\kaona-flow", "is_priority": True},
             ],
         )
         self.assertEqual(spoken["detected_agent"], "claude_code")
-        self.assertEqual(spoken["detected_repo_name"], "mon-projet")
-        self.assertEqual(spoken["detected_repo_path"], r"C:\Users\user\Projects\mon-projet")
+        self.assertEqual(spoken["detected_repo_name"], "pogosphere")
+        self.assertEqual(spoken["detected_repo_path"], r"C:\Users\user\Projects\pogosphere")
 
     def test_prompt_architect_targets_and_fallback_formatting(self):
         from engine.brain.pc_agent import ZeroTrustPcAgent

@@ -149,4 +149,11 @@ description = "Adresses d'essai des tests de reconnaissance des plages privées 
 targetRules = ["kaona-ip-privee-10", "kaona-ip-privee-172", "kaona-ip-privee-192-168", "kaona-tailnet-adresse", "kaona-ipv6-locale"]
 condition = "AND"
 paths = ['''^engine/tests/''', '''^apps/android/app/src/test/''']
-regexes = ['''^(?:100\.101\.102\.103|100\.64\.0\.1|100\.64\.1\.2|100\.100\.100\.100|100\.127\.255\.254|10\.0\.0\.[1-9]|192\.168\.5\.(?:1|10|300)|172\.16\.0\.1|172\.31\.255\.254|172\.20\.1\.1|fe80::1)$''']
+regexes = ['''^(?:100\.101\.102\.103|100\.64\.0\.1|100\.64\.1\.2|100\.100\.100\.100|100\.127\.255\.254|10\.0\.0\.[1-9]|192\.168\.1\.300|192\.168\.5\.(?:1|10)|172\.16\.0\.1|172\.31\.255\.254|172\.20\.1\.1|fe80::1)$''']
+
+[[allowlists]]
+description = "Tests du module de transfert local, copiés tels quels de Kaona Files : adresses inventées d'autres sous-réseaux et filtrage des adresses d'un lien, aucune machine réelle"
+targetRules = ["kaona-ip-privee-10", "kaona-ip-privee-172", "kaona-ip-privee-192-168", "kaona-tailnet-adresse", "kaona-ipv6-locale"]
+condition = "AND"
+paths = ['''^apps/desktop/tests/lan-(?:mdns|units|share-link)\.test\.mjs$''']
+regexes = ['''^(?:10\.20\.3[01]\.[0-9]{1,3}|10\.1\.2\.3|10\.0\.0\.5|10\.0\.0\.20|192\.168\.2\.20|192\.168\.2\.77|192\.168\.0\.200|192\.168\.1\.300|192\.168\.5\.(?:1|10)|100\.64\.0\.[39]|172\.20\.0\.1|fe80::1)$''']

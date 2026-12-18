@@ -1,6 +1,8 @@
 """Linux update installed as root through a helper that checks the file again.
 
-pkexec only starts installer/linux/install-update.py (shipped as
+The engine used to run "pkexec dpkg -i <file>" on a .deb kept in a folder of the user's account:
+a program of that account could swap the file after the checks and get root through its
+maintainer scripts. Now pkexec only starts installer/linux/install-update.py (shipped as
 /usr/lib/kaona-speech/install-update), which copies the file once into a root-only folder and
 checks SHA-256, Ed25519 signature, package, version and architecture on that copy.
 
@@ -14,6 +16,8 @@ import sys
 import tempfile
 import types
 import unittest
+
+from engine.tests import _services
 from pathlib import Path
 from unittest import mock
 
@@ -402,6 +406,15 @@ class UpdaterLaunchTests(unittest.TestCase):
             u = upd.SignedOTAUpdater("2.4.9")
             u.last_check = manifest
             return asyncio.run(u.download_update())
+
+
+
+def setUpModule():
+    _services.start()
+
+
+def tearDownModule():
+    _services.stop()
 
 
 if __name__ == "__main__":

@@ -6,7 +6,7 @@
 //   - KAONA_API_ADMIN_URL (https origin, no path), otherwise the file named by KAONA_API_ADMIN_URL_FILE:
 //     the manifest PUT goes there. Invalid or unreachable: the script stops, with no fallback to the
 //     public address.
-//   - Neither set: public address (KAONA_API, otherwise PUBLIC_API).
+//   - Neither set: public address (KAONA_API / KAONA_API_URL, no default: without it the script stops).
 //   - Reads (/check, what an app will see) always use the public address.
 // Installers and their .sig are large: they go through SSH (resolveSshUpload), copied to
 // KAONA_UPLOAD_SSH_HOST, then sent from there to KAONA_UPLOAD_SSH_API. Both required, no default.
@@ -17,7 +17,6 @@
 import fs from "node:fs";
 import { spawnSync } from "node:child_process";
 
-export const PUBLIC_API = "https://kaona-api.lucasmoreau.fr";
 export const ADMIN_API_EXAMPLE = "https://admin.example.net";
 // The token names of this repository (the kaona-api app key stays "speech").
 export const TOKEN_APP = "flow";
@@ -64,7 +63,8 @@ export function parseAdminUrl(raw) {
  *   base: where PUTs go; readBase: the public address, for reads.
  */
 export function resolvePublishTarget(env, { legacyVar = "KAONA_API_URL", readFile = defaultReadFile } = {}) {
-  const readBase = (env[legacyVar] || PUBLIC_API).replace(/\/+$/, "");
+  const readBase = (env[legacyVar] || "").trim().replace(/\/+$/, "");
+  if (!readBase) throw new Error(`${legacyVar} doit être défini (adresse publique du serveur de mises à jour). Rien n'a été publié.`);
   const adminFile = fileFrom(env, "KAONA_API_ADMIN_URL_FILE");
   const admin = (env.KAONA_API_ADMIN_URL || "").trim() || (adminFile ? (readFile(adminFile) || "").trim() : "");
   if (!admin) return { base: readBase, via: "public", readBase };

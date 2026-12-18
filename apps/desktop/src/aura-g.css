@@ -1,0 +1,163 @@
+/* Kaona — boutons « Aura » (direction G).
+   À copier tel quel dans chaque appli, avec aura-g.js. Nécessite theme-g.css (--kg-tint, --kg-tint-ink).
+   Principe : verre presque invisible au repos ; au survol, la lumière de la teinte suit le curseur
+   sur tout le bouton (liseré de contour d'épaisseur égale sur les quatre côtés, plus un voile intérieur). Le bouton d'accent garde un liseré discret. */
+
+.k-aura {
+  --ka-r: 12px;
+  --ka-h: 38px;
+  position: relative;
+  isolation: isolate;
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  height: var(--ka-h); padding: 0 20px; border: 0; border-radius: var(--ka-r);
+  font: 500 13px/1 var(--kg-font, inherit); color: var(--kg-fg);
+  background: var(--kg-aura-bg, rgba(255, 255, 255, 0.06));
+  -webkit-backdrop-filter: blur(12px) saturate(1.5); backdrop-filter: blur(12px) saturate(1.5);
+  box-shadow: inset 0 0 0 1px var(--kg-aura-line, rgba(255, 255, 255, 0.1));
+  cursor: pointer; white-space: nowrap;
+  transition: background .35s, transform .3s cubic-bezier(.22, 1, .36, 1);
+}
+.k-aura:hover { background: var(--kg-aura-bg-hover, rgba(255, 255, 255, 0.1)); box-shadow: none; transform: translateY(-1px); }
+.k-aura:active { transform: scale(.97); }
+.k-aura:disabled, .k-aura[aria-disabled="true"] { opacity: .45; pointer-events: none; }
+.k-aura--sm { --ka-h: 32px; --ka-r: 9px; padding: 0 14px; font-size: 12.5px; }
+.k-aura--icon { width: var(--ka-h); padding: 0; }
+.k-aura--ghost { background: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; color: var(--kg-muted); }
+.k-aura--ghost:hover { background: var(--kg-hover); color: var(--kg-fg); }
+.k-aura svg { width: 16px; height: 16px; flex: none; }
+/* Libellé : la police Helvetica Neue pose ses lettres ~2 px trop haut dans la ligne. */
+.k-aura > .k-lab, .k-aura-lab { display: block; line-height: 1; transform: translateY(2px); }
+.k-aura--sm > .k-lab { transform: translateY(2.5px); }
+
+/* Lumière qui suit le curseur */
+.k-aura::before, .k-aura::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: -1; opacity: 0; transition: opacity .3s; }
+.k-aura::before { /* liseré */
+  padding: 1px;
+  background:
+    radial-gradient(150px circle at var(--mx, 50%) var(--my, 50%), color-mix(in srgb, var(--kg-tint) 80%, white), transparent 80%),
+    linear-gradient(color-mix(in srgb, var(--kg-tint) 66%, transparent), color-mix(in srgb, var(--kg-tint) 66%, transparent));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+.k-aura::after { /* voile de teinte sous le curseur */
+  background: radial-gradient(160px circle at var(--mx, 50%) var(--my, 50%), color-mix(in srgb, var(--kg-tint) 16%, transparent), transparent 75%);
+}
+.k-aura:hover::before, .k-aura:hover::after, .k-aura:focus-visible::before, .k-aura:focus-visible::after { opacity: 1; }
+
+/* Accent : même chose, avec un liseré qui reste */
+.k-aura--accent {
+  background: color-mix(in srgb, var(--kg-tint) 14%, rgba(255, 255, 255, 0.04));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--kg-tint) 30%, transparent);
+}
+.k-aura--accent:hover { background: color-mix(in srgb, var(--kg-tint) 20%, rgba(255, 255, 255, 0.05)); box-shadow: none; }
+.k-aura--accent::before { opacity: .55; }
+.k-aura--accent:hover::before { opacity: 1; }
+
+html[data-theme="light"] .k-aura {
+  --kg-aura-bg: rgba(255, 255, 255, 0.45);
+  --kg-aura-bg-hover: rgba(255, 255, 255, 0.7);
+  --kg-aura-line: rgba(28, 32, 42, 0.1);
+}
+html[data-theme="light"] .k-aura::before { background:
+    radial-gradient(130px circle at var(--mx, 50%) var(--my, 50%), color-mix(in srgb, var(--kg-tint) 90%, black), transparent 75%),
+    linear-gradient(color-mix(in srgb, var(--kg-tint) 66%, transparent), color-mix(in srgb, var(--kg-tint) 66%, transparent)); }
+
+@media (prefers-reduced-motion: reduce) { .k-aura, .k-aura::before, .k-aura::after { transition: none; } }
+
+/* ── Sélecteur à bulle de verre (.k-seg) ──
+   <div class="k-seg" role="radiogroup"><span class="k-seg__th"></span>
+     <button role="radio" aria-checked="true"><span class="k-lab">…</span></button> …</div>
+   aura-g.js place la bulle sous le choix actif ; elle glisse avec un léger ressort. */
+.k-seg { position: relative; isolation: isolate; display: inline-flex; padding: 3px; border-radius: 12px;
+  background: rgba(255, 255, 255, .04); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .06); }
+.k-seg > button { position: relative; z-index: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  height: 32px; padding: 0 14px; border: 0; border-radius: 9px; background: none; cursor: pointer; white-space: nowrap;
+  font: 500 12.5px/1 var(--kg-font, inherit); color: var(--kg-muted); transition: color .3s; }
+.k-seg > button:hover { color: var(--kg-fg); }
+.k-seg > button[aria-checked="true"], .k-seg > button[aria-pressed="true"] { color: var(--kg-fg); }
+.k-seg > button > .k-lab { display: block; line-height: 1; transform: translateY(2.5px); }
+.k-seg__th { position: absolute; z-index: 0; top: 3px; left: 0; height: 32px; width: 0; border-radius: 9px; pointer-events: none;
+  background: rgba(255, 255, 255, .1); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .1), 0 2px 6px -2px rgba(0, 0, 0, .4);
+  transition: transform .5s cubic-bezier(.34, 1.36, .64, 1), width .5s cubic-bezier(.34, 1.36, .64, 1); }
+html[data-theme="light"] .k-seg { background: rgba(255, 255, 255, .35); box-shadow: inset 0 0 0 1px rgba(20, 24, 34, .08); }
+html[data-theme="light"] .k-seg__th { background: rgba(255, 255, 255, .85); box-shadow: inset 0 0 0 1px rgba(20, 24, 34, .08), 0 2px 6px -3px rgba(20, 24, 34, .25); }
+
+/* ── Verre « Givré » (.k-liquid) ──
+   Boutons d'action : verre très flouté, plat, bord presque invisible. Même géométrie que .k-seg :
+   38 px de haut et coins de 12 px (hauteur et arrondi extérieurs du sélecteur), 32 px et 9 px en --sm
+   (ceux d'une pastille du sélecteur). Bouton et sélecteur posés côte à côte s'alignent exactement.
+   Neutre par défaut ; --accent = teinte très légère. */
+.k-liquid { position: relative; isolation: isolate; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  height: 38px; padding: 0 18px; border: 0; border-radius: 12px; cursor: pointer; white-space: nowrap;
+  font: 500 13px/1 var(--kg-font, inherit); color: var(--kg-fg); background: rgba(255, 255, 255, .07);
+  -webkit-backdrop-filter: blur(22px) saturate(1.3); backdrop-filter: blur(22px) saturate(1.3);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08), inset 0 1px 0 rgba(255, 255, 255, .12);
+  transition: transform .35s cubic-bezier(.34, 1.3, .64, 1), background .3s; }
+.k-liquid:hover { background: rgba(255, 255, 255, .1); }
+.k-liquid:active { transform: scale(.97); transition-duration: .12s; }
+.k-liquid:disabled, .k-liquid[aria-disabled="true"] { opacity: .45; pointer-events: none; }
+.k-liquid > .k-lab { display: block; line-height: 1; transform: translateY(2px); }
+.k-liquid svg { width: 16px; height: 16px; flex: none; }
+.k-liquid--accent { background: color-mix(in srgb, var(--kg-tint) 13%, rgba(255, 255, 255, .05)); }
+.k-liquid--accent:hover { background: color-mix(in srgb, var(--kg-tint) 18%, rgba(255, 255, 255, .06)); }
+.k-liquid--sm { height: 32px; padding: 0 14px; border-radius: 9px; font-size: 12.5px; }
+.k-liquid--sm > .k-lab { transform: translateY(2.5px); }
+.k-liquid--icon { width: 38px; padding: 0; }
+.k-liquid--sm.k-liquid--icon { width: 32px; }
+.k-liquid--round { width: 56px; height: 56px; padding: 0; border-radius: 999px; }
+.k-liquid--round svg { width: 22px; height: 22px; }
+html[data-theme="light"] .k-liquid { color: #1c1e24; background: rgba(255, 255, 255, .55); box-shadow: inset 0 0 0 1px rgba(20, 24, 34, .07); }
+html[data-theme="light"] .k-liquid:hover { background: rgba(255, 255, 255, .72); }
+
+@media (prefers-reduced-motion: reduce) { .k-seg__th, .k-liquid { transition: none; } }
+
+/* Choice card: a title and a hint that wrap inside the card, never past its edge. */
+.k-choice {
+  display: flex; flex-direction: column; align-items: stretch; gap: 3px;
+  width: 100%; min-width: 0; box-sizing: border-box; padding: 10px 12px; border: 0; border-radius: 10px;
+  font: 500 12.5px/1.3 var(--kg-font, inherit); text-align: left; color: var(--kg-fg);
+  background: var(--kg-aura-bg, rgba(255, 255, 255, 0.04));
+  box-shadow: inset 0 0 0 1px var(--kg-aura-line, rgba(255, 255, 255, 0.1));
+  cursor: pointer; white-space: normal; overflow-wrap: anywhere;
+  transition: background .25s, box-shadow .25s;
+}
+.k-choice:hover { background: var(--kg-aura-bg-hover, rgba(255, 255, 255, 0.08)); }
+.k-choice:focus-visible { outline: 2px solid color-mix(in srgb, var(--kg-tint) 70%, transparent); outline-offset: 2px; }
+.k-choice.is-active {
+  background: color-mix(in srgb, var(--kg-tint) 14%, rgba(255, 255, 255, 0.04));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--kg-tint) 45%, transparent);
+}
+.k-choice__row { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }
+.k-choice__title { min-width: 0; font-weight: 600; }
+.k-choice__hint { font-size: 11px; font-weight: 400; line-height: 1.35; color: var(--kg-muted); }
+html[data-theme="light"] .k-choice {
+  --kg-aura-bg: rgba(255, 255, 255, 0.45);
+  --kg-aura-bg-hover: rgba(255, 255, 255, 0.7);
+  --kg-aura-line: rgba(28, 32, 42, 0.1);
+}
+
+/* Search field: icon and text on one line, inside a rounded box that takes the focus ring. */
+.k-searchfield {
+  flex: 1 1 auto; min-width: 0; height: 42px; box-sizing: border-box;
+  display: flex; align-items: center; gap: 10px; padding: 0 14px; border-radius: 12px;
+  background: var(--kg-aura-bg, rgba(255, 255, 255, 0.05));
+  box-shadow: inset 0 0 0 1px var(--kg-aura-line, rgba(255, 255, 255, 0.1));
+  transition: box-shadow .2s, background .2s;
+}
+.k-searchfield:focus-within {
+  background: var(--kg-aura-bg-hover, rgba(255, 255, 255, 0.08));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--kg-tint) 60%, transparent);
+}
+.k-searchfield > input {
+  flex: 1 1 auto; min-width: 0; height: 100%; margin: 0; padding: 0; border: 0; outline: 0;
+  background: transparent; color: inherit; font: 400 13.5px/1.2 var(--kg-font, inherit);
+  text-overflow: ellipsis;
+}
+.k-searchfield > input:focus,
+.k-searchfield > input:focus-visible { outline: 0; box-shadow: none; }
+.k-searchfield > input::placeholder { color: var(--kg-dim); opacity: 1; text-overflow: ellipsis; }
+html[data-theme="light"] .k-searchfield {
+  --kg-aura-bg: rgba(255, 255, 255, 0.5);
+  --kg-aura-bg-hover: rgba(255, 255, 255, 0.75);
+  --kg-aura-line: rgba(28, 32, 42, 0.12);
+}

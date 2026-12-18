@@ -72,9 +72,9 @@ class TestPreferredTrigger(unittest.TestCase):
             self.assertIsNone(ps.preferred_trigger(spec), spec)
 
     def test_shortcut_list_is_fixed_and_typed(self):
-        lst = ps.build_shortcut_list({"shortcut_prompt_architect": "Alt+Shift+A"}, french=True)
+        lst = ps.build_shortcut_list({"shortcut_vision_aware": "Alt+Shift+A"}, french=True)
         self.assertEqual([s[0] for s in lst], ps.ACTION_IDS)
-        arch = dict(lst)["prompt_architect"]
+        arch = dict(lst)["vision_aware"]
         self.assertEqual(arch["preferred_trigger"], ("s", "ALT+SHIFT+a"))
         self.assertEqual(dict(lst)["ptt"]["description"][0], "s")
         self.assertNotIn("preferred_trigger", dict(lst)["ptt"])

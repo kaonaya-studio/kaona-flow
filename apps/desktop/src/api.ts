@@ -99,16 +99,22 @@ declare global {
       minimizeDashboard: () => void;
       maximizeDashboard: () => void;
       closeDashboard: () => void;
+      resizeDashboardBegin?: (edge: string, x: number, y: number) => void;
+      resizeDashboardMove?: (x: number, y: number) => void;
+      resizeDashboardEnd?: () => void;
+      onDashboardMaximized?: (cb: (maximized: boolean) => void) => () => void;
       quitApp: () => void;
       movePillBy: (dx: number, dy: number, fromEngine?: boolean, x?: number, y?: number, reset?: boolean) => void;
-      openReplyWindow?: (data?: any) => void;
-      closeReplyWindow?: () => void;
-      onReplyPopupData?: (cb: (data: any) => void) => () => void;
       openExternal?: (url: string) => void;
       checkMacUpdate?: () => Promise<string>;
       /** macOS: mac-updater.cjs found a newer version. */
       onUpdateAvailable?: (cb: (info: { version: string }) => void) => () => void;
       /** Settings > Startup & System Tray (electron/window-prefs.cjs). */
+      appShortcuts?: {
+        sync: (list: { id: string; combo: string }[]) => Promise<{ id: string; ok: boolean; reason?: string }[]>;
+        onFire: (cb: (id: string) => void) => () => void;
+      };
+      isWisprFlowRunning?: () => Promise<boolean>;
       windowPrefs?: {
         get: () => Promise<WindowPrefs>;
         set: (patch: Partial<Omit<WindowPrefs, "trayAvailable">>) => Promise<WindowPrefs>;
@@ -151,14 +157,23 @@ export interface ClipboardItemView {
   expired: boolean;
 }
 
+/** A computer paired over kaona-lan: its key was checked at pairing, the name is chosen here. */
 export interface ClipboardPeerView {
   id: string;
-  deviceName: string;
+  nickname: string;
   platform: string;
-  /** Shown only: sending still names the peer by its id. */
-  ip: string;
-  /** True only once the peer proved it holds the same key (challenge-response). */
-  sameKaonaId: boolean;
+  shortId: string;
+}
+
+export interface ClipboardDevicesView {
+  listening: boolean;
+  /** This computer's addresses while sharing is on (to type on the other one, code pairing). */
+  addresses: string[];
+  shortId: string;
+  /** False when the OS keystore is unavailable: pairings last until the app quits. */
+  persistent: boolean;
+  pairing: { mode: "qr" | "code"; expiresAt: number; qrSvg: string } | null;
+  peers: ClipboardPeerView[];
 }
 
 export interface ClipboardHubView {
@@ -168,14 +183,13 @@ export interface ClipboardHubView {
   qrSvg: string;
   iphoneHubUrl: string;
   iphoneQrSvg: string;
-  peers: ClipboardPeerView[];
 }
 
 export interface ClipboardState {
   ok: boolean;
   lanHubEnabled: boolean;
   hubRunning: boolean;
-  broadcastDeviceName: boolean;
+  devices: ClipboardDevicesView;
   defaultExpiry: ClipboardExpiry;
   strictLocal: boolean;
   syncKeyLocked: boolean;
@@ -188,7 +202,6 @@ export interface ClipboardState {
 export interface KaonaClipboardBridge {
   getState: () => Promise<ClipboardState>;
   setHubEnabled: (enabled: boolean) => Promise<ClipboardState>;
-  setBroadcastName: (enabled: boolean) => Promise<ClipboardState>;
   setExpiry: (expiry: ClipboardExpiry) => Promise<ClipboardState>;
   addText: (text: string) => Promise<{ ok: boolean; copied?: boolean; error?: string }>;
   addFiles: () => Promise<{ ok: boolean; added?: number; copied?: boolean; canceled?: boolean }>;
@@ -198,6 +211,13 @@ export interface KaonaClipboardBridge {
   copyLink: (id: string) => Promise<{ ok: boolean }>;
   sendToPeer: (itemId: string, peerId: string) => Promise<{ ok: boolean; refused?: boolean; canceled?: boolean; error?: string }>;
   syncCloud: () => Promise<{ ok: boolean; importedCount?: number; strictLocal?: boolean }>;
+  pairStart: (mode: "qr" | "code") => Promise<{ ok: boolean; error?: string }>;
+  pairCancel: () => Promise<{ ok: boolean }>;
+  /** Copies the pairing link; it leaves the clipboard when the pairing window ends. */
+  pairCopy: () => Promise<{ ok: boolean }>;
+  pairWithLink: (uri: string) => Promise<{ ok: boolean; error?: string }>;
+  pairWithCode: (address: string) => Promise<{ ok: boolean; error?: string }>;
+  removeDevice: (peerId: string) => Promise<{ ok: boolean; canceled?: boolean; error?: string }>;
   /** New relay key. `pairingQrSvg` is empty in 100% Local mode. */
   regenerateKey?: () => Promise<ClipboardState & { pairingQrSvg?: string; error?: string }>;
   /** Kaona ID signed out or another account: drops the relay token kept by the main process. */
@@ -345,40 +365,6 @@ export interface ContextBasketItem {
   window_title: string;
   added_at?: string;
   created_at?: string;
-}
-
-export interface CapturedEmailInfo {
-  email_text: string;
-  sender_name: string;
-  sender_email: string;
-  subject: string;
-  mail_app: string;
-  source_label?: string;
-  window_title: string;
-  detected_lang: string;
-  target_hwnd: number;
-  captured_at: string;
-}
-
-export interface EmailReplyResult {
-  id: string;
-  created_at: string;
-  email_text: string;
-  user_instructions: string;
-  reply_instructions?: string;
-  tone: string;
-  reply_intent: string;
-  reply_body: string;
-  reply_text?: string;
-  suggested_subject: string;
-  subject?: string;
-  sender_name: string;
-  sender_email: string;
-  mail_app: string;
-  detected_lang: string;
-  provider: string;
-  model: string;
-  latency_ms: number;
 }
 
 export interface QuickRephraseVersionItem {

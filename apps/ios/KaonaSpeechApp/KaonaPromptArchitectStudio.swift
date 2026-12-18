@@ -470,7 +470,7 @@ public final class KaonaPromptArchitectCoordinator: ObservableObject {
         }
     }
 
-    // MARK: - Spoken Target Auto-Detection ("Dans Claude Code sur mon-projet...")
+    // MARK: - Spoken Target Auto-Detection ("Dans Claude Code sur PogoSphere...")
 
     public func autoDetectSpokenDestination(from text: String) {
         let low = text.lowercased()
@@ -485,18 +485,17 @@ public final class KaonaPromptArchitectCoordinator: ObservableObject {
             detectedAgent = "cursor"
         }
 
-        // Spoken names for repositories. Built-in entry plus the user's own, stored under the key
-        // `spoken_repo_aliases` (JSON: {"repo-folder-name": ["spoken phrase", ...]}).
-        var spokenAliases: [(keywords: [String], repo: String)] = [
-            (["kaona speech", "kaona-flow", "kaonaflow"], "kaona-flow")
+        let spokenAliases: [(keywords: [String], repo: String)] = [
+            (["kaona speech", "kaona-flow", "kaonaflow"], "kaona-flow"),
+            (["kaona wheel", "kaona reel", "kaona-wheel"], "kaona-wheel"),
+            (["kaona darkroom", "darkroom"], "kaona-darkroom"),
+            (["kaona os", "kaona-os"], "kaona-os"),
+            (["kaona video", "kaona-video"], "kaona-video"),
+            (["kaona music", "kaona app", "kaona-app"], "kaona-app"),
+            (["kaona capture", "kaona-capture"], "kaona-capture"),
+            (["pogosphere", "pogosphère", "pogo sphere", "pogo sphère"], "pogosphere"),
+            (["uppwind"], "uppwind")
         ]
-        if let data = KaonaSharedConfig.sharedDefaults.data(forKey: "spoken_repo_aliases"),
-           let custom = try? JSONDecoder().decode([String: [String]].self, from: data) {
-            for (repo, phrases) in custom {
-                let words = phrases.map { $0.lowercased() }.filter { !$0.isEmpty }
-                if !words.isEmpty { spokenAliases.append((words, repo)) }
-            }
-        }
 
         var detectedRepo: String? = nil
         for entry in spokenAliases {
@@ -553,7 +552,7 @@ public final class KaonaPromptArchitectCoordinator: ObservableObject {
         }
     }
 
-    // MARK: - Live PC Target Discovery (LAN + Tailscale Failover)
+    // MARK: - Live PC Target Discovery (LAN + VPN Failover)
 
     private func candidatePcEndpoints() async -> [(base: String, timeout: TimeInterval)] {
         var primaryBase = KaonaSharedConfig.engineBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)

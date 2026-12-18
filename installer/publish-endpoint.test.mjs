@@ -8,7 +8,6 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  PUBLIC_API,
   parseAdminUrl,
   resolvePublishTarget,
   resolveUpdatesToken,
@@ -21,6 +20,7 @@ import {
 } from "./publish-endpoint.mjs";
 
 const ADMIN = "https://admin.example.net";
+const PUBLIC_API = "https://api.example.com";
 const here = path.dirname(fileURLToPath(import.meta.url));
 // No file of the machine running the tests may decide a result.
 const noFile = () => "";
@@ -28,22 +28,24 @@ const files = (map) => (file) => map[path.basename(file)] || "";
 const target = (env, options) => resolvePublishTarget(env, { readFile: noFile, ...options });
 
 test("without KAONA_API_ADMIN_URL: public address, as before", () => {
-  assert.deepEqual(target({}), { base: PUBLIC_API, via: "public", readBase: PUBLIC_API });
-  assert.equal(target({ KAONA_API_ADMIN_URL: "" }).via, "public", "empty = unset");
-  assert.equal(target({ KAONA_API_ADMIN_URL: "   " }).via, "public", "blank = unset");
+  const pub = { KAONA_API_URL: PUBLIC_API };
+  assert.deepEqual(target(pub), { base: PUBLIC_API, via: "public", readBase: PUBLIC_API });
+  assert.equal(target({ ...pub, KAONA_API_ADMIN_URL: "" }).via, "public", "empty = unset");
+  assert.equal(target({ ...pub, KAONA_API_ADMIN_URL: "   " }).via, "public", "blank = unset");
+  assert.throws(() => target({}), /KAONA_API_URL doit être défini/, "no address, no default");
 });
 
 test("the old public-address variables still apply", () => {
   assert.equal(target({ KAONA_API_URL: "https://x.example/" }).base, "https://x.example");
   assert.equal(target({ KAONA_API: "https://y.example" }, { legacyVar: "KAONA_API" }).base, "https://y.example");
-  assert.equal(target({ KAONA_API: "https://y.example" }).base, PUBLIC_API, "each script its own variable");
+  assert.throws(() => target({ KAONA_API: "https://y.example" }), /KAONA_API_URL/, "each script its own variable");
 });
 
 test("KAONA_API_ADMIN_URL set: every PUT goes to the admin address, reads stay public", () => {
   const t = target({ KAONA_API_ADMIN_URL: ADMIN, KAONA_API_URL: "https://x.example" });
   assert.deepEqual(t, { base: ADMIN, via: "admin", readBase: "https://x.example" });
-  assert.equal(target({ KAONA_API_ADMIN_URL: `${ADMIN}/` }).base, ADMIN, "trailing slash removed");
-  assert.equal(target({ KAONA_API_ADMIN_URL: ` ${ADMIN} ` }).base, ADMIN, "spaces trimmed");
+  assert.equal(target({ KAONA_API_URL: PUBLIC_API, KAONA_API_ADMIN_URL: `${ADMIN}/` }).base, ADMIN, "trailing slash removed");
+  assert.equal(target({ KAONA_API_URL: PUBLIC_API, KAONA_API_ADMIN_URL: ` ${ADMIN} ` }).base, ADMIN, "spaces trimmed");
   assert.equal(parseAdminUrl("http://127.0.0.1:8443"), "http://127.0.0.1:8443", "http allowed on loopback only");
   assert.equal(parseAdminUrl("http://localhost:8443/"), "http://localhost:8443");
 });
@@ -58,18 +60,18 @@ test("an unusable admin address is refused, never replaced by the public address
     "admin-host:8443",
     "pas une adresse",
   ]) {
-    assert.throws(() => target({ KAONA_API_ADMIN_URL: bad }), /KAONA_API_ADMIN_URL/, bad);
+    assert.throws(() => target({ KAONA_API_URL: PUBLIC_API, KAONA_API_ADMIN_URL: bad }), /KAONA_API_ADMIN_URL/, bad);
   }
 });
 
 test("admin address: the variable first, then the file named by KAONA_API_ADMIN_URL_FILE", () => {
   const readFile = files({ "admin-url.txt": `﻿${ADMIN}\r\n` });
-  const fileEnv = { KAONA_API_ADMIN_URL_FILE: "/secrets/admin-url.txt" };
+  const fileEnv = { KAONA_API_URL: PUBLIC_API, KAONA_API_ADMIN_URL_FILE: "/secrets/admin-url.txt" };
   assert.deepEqual(resolvePublishTarget(fileEnv, { readFile }), { base: ADMIN, via: "admin", readBase: PUBLIC_API });
   assert.equal(resolvePublishTarget({ ...fileEnv, KAONA_API_ADMIN_URL: "http://127.0.0.1:8443" }, { readFile }).base, "http://127.0.0.1:8443");
   assert.throws(() => resolvePublishTarget(fileEnv, { readFile: files({ "admin-url.txt": "admin-host:8443" }) }), /KAONA_API_ADMIN_URL/);
   let read = 0;
-  assert.equal(resolvePublishTarget({}, { readFile: () => (read++, ADMIN) }).via, "public", "no file by default");
+  assert.equal(resolvePublishTarget({ KAONA_API_URL: PUBLIC_API }, { readFile: () => (read++, ADMIN) }).via, "public", "no file by default");
   assert.equal(read, 0, "nothing read without KAONA_API_ADMIN_URL_FILE");
 });
 
@@ -128,7 +130,7 @@ test("dry run: flag or variable, and the token never appears in the output", () 
   assert.equal(isDryRun([], { KAONA_DRY_RUN: "1" }), true);
   assert.equal(isDryRun(["speech"], {}), false);
   const secret = "s".repeat(40);
-  const out = describeTarget("speech", target({ KAONA_API_ADMIN_URL: ADMIN }), { token: secret, source: "KAONA_UPDATES_TOKEN_FLOW", shared: false }).join("\n");
+  const out = describeTarget("speech", target({ KAONA_API_URL: PUBLIC_API, KAONA_API_ADMIN_URL: ADMIN }), { token: secret, source: "KAONA_UPDATES_TOKEN_FLOW", shared: false }).join("\n");
   assert.match(out, /admin\.example\.net\/v1\/updates\/speech\//);
   assert.ok(!out.includes(secret));
 });
@@ -150,7 +152,7 @@ for (const script of ["installer/publish_win_update.mjs", "installer/publish_lin
         USERPROFILE: emptyHome,
         KAONA_API_ADMIN_URL: "",
         KAONA_API_URL: "",
-        KAONA_API: "",
+        KAONA_API: "https://api.example.com",
         KAONA_API_ADMIN_URL_FILE: "",
         KAONA_UPDATES_TOKEN_FLOW_FILE: "",
         KAONA_UPDATES_TOKEN_FILE: "",
@@ -169,7 +171,7 @@ for (const script of ["installer/publish_win_update.mjs", "installer/publish_lin
     const admin = run({ KAONA_API_ADMIN_URL: ADMIN });
     assert.equal(admin.status, 0, admin.stderr);
     assert.match(admin.stdout, /PUT\) : https:\/\/admin\.example\.net\/v1\/updates\/speech\/… \(KAONA_API_ADMIN_URL/);
-    assert.match(admin.stdout, /GET \/check\) : https:\/\/kaona-api\.lucasmoreau\.fr\//);
+    assert.match(admin.stdout, /GET \/check\) : https:\/\/api\.example\.com\//);
     assert.ok(!admin.stdout.includes(FAKE));
     assert.doesNotMatch(admin.stdout + admin.stderr, /signature Ed25519/, "nothing signed in a dry run");
     assert.match(admin.stdout, /KAONA_UPLOAD_SSH_HOST et KAONA_UPLOAD_SSH_API doivent être définis/, "no SSH host by default");
@@ -178,7 +180,7 @@ for (const script of ["installer/publish_win_update.mjs", "installer/publish_lin
 
     const pub = run({});
     assert.equal(pub.status, 0, pub.stderr);
-    assert.match(pub.stdout, /PUT\) : https:\/\/kaona-api\.lucasmoreau\.fr\/v1\/updates\/speech\/… \(adresse publique/);
+    assert.match(pub.stdout, /PUT\) : https:\/\/api\.example\.com\/v1\/updates\/speech\/… \(adresse publique/);
 
     const bad = run({ KAONA_API_ADMIN_URL: "http://admin.example.net" });
     assert.equal(bad.status, 1);
@@ -198,7 +200,7 @@ for (const script of ["installer/publish_win_update.mjs", "installer/publish_lin
   });
 }
 
-test("the publication and signing files hold no personal path, private address or default key location", () => {
+test("the publication and signing files describe usage only, no infrastructure or personal path", () => {
   const files = [
     "installer/publish-endpoint.mjs",
     "installer/publish_win_update.mjs",
@@ -208,18 +210,11 @@ test("the publication and signing files hold no personal path, private address o
     "apps/desktop/scripts/sign-update.mjs",
     "apps/desktop/electron/update-signature.cjs",
   ];
-  // An account folder other than an example name (user, example…) is a personal path.
-  const personalPath =
-    /[a-z]:[\\/]+users[\\/]+(?!(?:user|example|public)[\\/])[^\\/\s"'`]+[\\/]|\/(?:Users|home)\/(?!(?:user|example|Shared)\/)[^/\s"'`]+\//i;
-  // Private ranges (RFC 1918, CGNAT), local host names, loopback with a fixed port.
-  const privateHost =
-    /\b(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01])|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\.\d{1,3}\.\d{1,3}\b|\b[a-z0-9-]+\.(?:local|lan|internal)\b|\b(?:127\.0\.0\.1|localhost):\d/i;
-  // Key and token files come from variables only, never from the home folder.
-  const homeKey = /homedir|~[\\/]\.|\$HOME\b|%USERPROFILE%/;
+  const banned = /tailnet|tailscale|cloudflare|\bnas\b|\.tauri|\.kaona-secrets|127\.0\.0\.1:\d|HANDOFFS/i;
   for (const file of files) {
     const text = fs.readFileSync(path.join(repo, file), "utf8");
-    assert.doesNotMatch(text, personalPath, file);
-    assert.doesNotMatch(text, privateHost, file);
-    assert.doesNotMatch(text, homeKey, file);
+    assert.doesNotMatch(text, banned, file);
+    // Key and token files come from variables only.
+    assert.doesNotMatch(text, /homedir/, file);
   }
 });

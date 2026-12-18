@@ -1,4 +1,4 @@
-"""Kaona Clipboard's relay token for Kaona Flow.
+"""Kaona Clipboard's relay token for Kaona Flow (lot G2).
 
 The clipboard relay (kaona-capture, relay-server/) only takes uploads from a vault an account has
 linked. The account proves itself with a short token that kaona-api signs for the relay alone

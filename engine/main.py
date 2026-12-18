@@ -98,14 +98,12 @@ from engine.brain.prompts import (
     build_prompt_architect_fallback,
     build_prompt_architect_prompts,
     build_vision_prompt_architect_prompts,
-    detect_prompt_architect_voice_trigger,
     detect_quick_action_voice_command,
     detect_segment_language,
     detect_translation_voice_trigger,
     is_spoken_selection_instruction,
     is_spoken_selection_question,
     is_voice_command_enabled,
-    parse_email_metadata,
 )
 from engine.brain.conference_engine import (
     ConferenceSpeakerTracker,
@@ -121,15 +119,7 @@ from engine.brain.conference_engine import (
     segment_transcript_with_audio_diarization,
     slice_audio_16k_into_speech_windows,
 )
-from engine.brain.subtitle_studio import (
-    SUPPORTED_MEDIA_EXTENSIONS,
-    count_untranslated_cues,
-    decode_media_16k_mono,
-    dub_subtitles_with_voice,
-    render_subtitles,
-    transcribe_media_file_to_subtitles,
-    translate_subtitle_cues,
-)
+from engine.brain.media_decode import decode_media_16k_mono
 from engine.brain.suite_bridge import KaonaSuiteBridgeManager
 from engine.brain.memory_engine import KaonaMemoryEngine
 from engine.brain.speaker_diarizer import l2_normalize, parse_embedding_json, speaker_diarizer
@@ -156,8 +146,8 @@ KAONA_BUILD_TAG = (
 
 VISION_CAPTURES_DIR = DATA_DIR / "vision_captures"
 VISION_CAPTURES_DIR.mkdir(parents=True, exist_ok=True)
-TMP_SUBTITLES_DIR = DATA_DIR / "tmp_subtitles"
-TMP_SUBTITLES_DIR.mkdir(parents=True, exist_ok=True)
+TMP_MEDIA_DIR = DATA_DIR / "tmp_media"
+TMP_MEDIA_DIR.mkdir(parents=True, exist_ok=True)
 EXPORTS_DIR = ROOT_DIR / "exports" / "conferences"
 EXPORTS_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -234,21 +224,19 @@ class KaonaCoordinator:
             on_dismiss=self.cancel_dictation,
             on_paste_last=self.paste_last_dictation,
             on_promote_to_handsfree=self.promote_to_handsfree,
-            on_prompt_architect_trigger=self.toggle_prompt_architect_mode,
             on_vision_aware_trigger=self.toggle_vision_aware_zone,
             on_selection_rewrite_trigger=self.toggle_selection_rewrite_mode,
             on_quick_rephrase_trigger=self.trigger_quick_rephrase,
             on_quick_rephrase_prev_trigger=self.cycle_previous_quick_rephrase,
             on_context_basket_trigger=self.add_to_context_basket,
             on_conference_bookmark_trigger=self.add_conference_bookmark,
-            on_email_reply_trigger=self.trigger_email_reply_shortcut,
         )
         settings = align_rewrite_shortcuts(self.db, settings)
         self.hotkeys.update_config(settings)
 
         self._lock = threading.RLock()
         self.state: str = "idle"  # 'idle' | 'listening' | 'processing'
-        self.current_mode: str = "dictation"  # 'dictation' | 'hands_free' | 'command' | 'email_reply'
+        self.current_mode: str = "dictation"  # 'dictation' | 'hands_free' | 'command'
         self.target_win_info: Dict[str, Any] = {}
         self.last_external_win_info: Dict[str, Any] = {}
         self.active_style: Dict[str, Any] = {"id": "default", "name": "Universel"}
@@ -278,10 +266,6 @@ class KaonaCoordinator:
 
         # Multi-Block Context Basket (`Alt+Shift+!`)
         self.context_basket: List[Dict[str, Any]] = []
-
-        # Smart Email Reply (`Alt+M`)
-        self.last_captured_email: Optional[Dict[str, Any]] = None
-        self.email_reply_history: List[Dict[str, Any]] = []
 
         # Vision-Aware Screen Selection Zone (`Alt+!`)
         self.vision_aware_active: bool = False
@@ -453,7 +437,6 @@ class KaonaCoordinator:
                 self.current_mode not in ("dictation", "hands_free")
                 or bool(self.selected_context)
                 or self.vision_aware_active
-                or bool(settings.get("direct_prompt_architect_mode", False))
                 or str(settings.get("translate_dictation_to", "off") or "off") not in ("", "off")
             ):
                 sess["aborted"] = True
@@ -461,14 +444,13 @@ class KaonaCoordinator:
 
             vc_cfg = settings.get("voice_commands_config") if isinstance(settings.get("voice_commands_config"), dict) else {}
             qa_act, _ = detect_quick_action_voice_command(candidate_text, vc_cfg)
-            arch_trig, _, _ = detect_prompt_architect_voice_trigger(candidate_text, vc_cfg)
             tr_lang, _ = detect_translation_voice_trigger(
                 candidate_text,
                 default_target_lang="off",
                 voice_commands_enabled=bool(settings.get("voice_translation_commands", True)),
                 voice_commands_config=vc_cfg,
             )
-            if qa_act or arch_trig or tr_lang:
+            if qa_act or tr_lang:
                 if sess.get("typed_text"):
                     ok_rb, rem_t = apply_live_cursor_delta(
                         prev_text=str(sess["typed_text"]),
@@ -766,7 +748,7 @@ class KaonaCoordinator:
                     self.current_mode = mode
 
                 self.state = "listening"
-                if self.current_mode in ("hands_free", "prompt_architect", "command"):
+                if self.current_mode in ("hands_free", "command"):
                     self.hotkeys.set_handsfree_state(True)
 
                 # 1. Start audio capture & pre-roll buffer IMMEDIATELY (0.0 ms latency!)
@@ -861,8 +843,7 @@ class KaonaCoordinator:
                     ):
                         self.last_external_win_info = win
                     self.active_style = matched_style
-                    if self.current_mode != "email_reply" or not self.selected_context:
-                        self.selected_context = sel
+                    self.selected_context = sel
                     self.cursor_before_text = uia_ctx.get("before_text")
                     self.cursor_after_text = uia_ctx.get("after_text")
                     if sel and self.current_mode == "dictation":
@@ -2383,7 +2364,7 @@ class KaonaCoordinator:
         """
         Shortcut `Alt+Shift+!` (`shortcut_context_basket`):
         Captures the currently highlighted text/code/log on screen (or Vision-Aware OCR if active)
-        and appends it as a numbered block in `self.context_basket` for Prompt Architect.
+        and appends it as a numbered block in `self.context_basket`.
         """
         import uuid
 
@@ -2460,344 +2441,12 @@ class KaonaCoordinator:
         self.ws_manager.broadcast_threadsafe({"type": "context_basket_updated", "items": []})
         return {"ok": True, "items": []}
 
-    # ------------------------------------------------------------------
-    # Smart Email Reply (`Alt+M` / Sidebar Email Reply Studio) — Feature #6
-    # ------------------------------------------------------------------
-    def capture_selected_email(self, custom_email_text: Optional[str] = None) -> Dict[str, Any]:
-        """
-        Captures the currently highlighted email in a webmail browser tab (Gmail, Outlook Web, ProtonMail)
-        or desktop mail app (Outlook, Thunderbird, Mail, Spark), extracts sender/subject/language metadata,
-        and prepares an instant AI reply draft.
-        """
-        live_win = get_active_window_info()
-        title_low = (live_win.get("window_title") or "").lower()
-        if (
-            "kaonaspeechpilloverlay" in title_low
-            or "kaonaspeechvisionoverlay" in title_low
-            or "kaona speech" in title_low
-        ):
-            if self.last_external_win_info.get("hwnd"):
-                live_win = dict(self.last_external_win_info)
-        else:
-            if live_win.get("hwnd"):
-                self.last_external_win_info = dict(live_win)
-
-        email_text = (custom_email_text or "").strip()
-        if not email_text:
-            try:
-                email_text = (
-                    capture_selected_text_non_destructive(
-                        force_ctrl_c_fallback=True,
-                        target_hwnd=live_win.get("hwnd"),
-                    )
-                    or ""
-                ).strip()
-            except Exception:
-                email_text = ""
-
-        # Fallback for Spark Mail / Outlook / Webmail when an email is selected in the list
-        # without highlighting text inside the email body: read via OCR on the active window!
-        if len(email_text) < 15 and (live_win.get("hwnd") or live_win.get("bounds")):
-            try:
-                wx, wy, ww, wh = 0, 0, 0, 0
-                win_bounds = live_win.get("bounds")
-                if isinstance(win_bounds, dict) and win_bounds.get("width") and win_bounds.get("height"):
-                    wx = max(0, int(win_bounds.get("x") or 0))
-                    wy = max(0, int(win_bounds.get("y") or 0))
-                    ww = max(320, int(win_bounds.get("width") or 0))
-                    wh = max(240, int(win_bounds.get("height") or 0))
-                elif sys.platform == "win32" and live_win.get("hwnd"):
-                    import ctypes
-                    u32 = ctypes.windll.user32
-                    wrect = (ctypes.c_long * 4)()
-                    if u32.GetWindowRect(int(live_win["hwnd"]), ctypes.byref(wrect)):
-                        wx = max(0, int(wrect[0]))
-                        wy = max(0, int(wrect[1]))
-                        ww = max(320, int(wrect[2] - wrect[0]))
-                        wh = max(240, int(wrect[3] - wrect[1]))
-                if ww >= 320 and wh >= 240:
-                    ocr_cap = capture_screen_rectangle(
-                        x=wx,
-                        y=wy,
-                        width=ww,
-                        height=wh,
-                        scale_factor=1.0,
-                        save_dir=VISION_CAPTURES_DIR,
-                        run_ocr=True,
-                    )
-                    ocr_txt = (ocr_cap.get("ocr_text") or "").strip()
-                    if len(ocr_txt) >= 15:
-                        email_text = ocr_txt
-            except Exception:
-                pass
-
-        meta = parse_email_metadata(email_text, live_win)
-        captured = {
-            "email_text": email_text,
-            "sender_name": meta["sender_name"],
-            "sender_email": meta["sender_email"],
-            "subject": meta["subject"],
-            "mail_app": meta["mail_app"],
-            "window_title": meta["window_title"],
-            "detected_lang": meta["detected_lang"],
-            "target_hwnd": int(live_win.get("hwnd") or 0),
-            "captured_at": time.strftime("%H:%M:%S"),
-        }
-        with self._lock:
-            self.last_captured_email = captured
-
-        self.ws_manager.broadcast_threadsafe(
-            {
-                "type": "email_reply_captured",
-                "captured": captured,
-            }
-        )
-        return captured
-
-    def trigger_email_reply_shortcut(self) -> Dict[str, Any]:
-        """
-        Shortcut `Alt+M` (`shortcut_email_reply`):
-        - If currently dictating in `email_reply` mode: stops dictation, generates the tailored email reply,
-          and displays/pastes it.
-        - Otherwise: captures the selected/open email from Spark Mail, Outlook, or Webmail (via selection or
-          automatic window OCR fallback), immediately generates a smart reply draft displayed on the Floating Pill
-          with 1-click Tone & Quick Intention buttons, AND starts `email_reply` dictation if the user wants to
-          speak custom instructions!
-        """
-        with self._lock:
-            is_listening = (
-                self._sub_dictation_active
-                if self._active_conference_id is not None
-                else (self.state == "listening")
-            )
-            if is_listening:
-                self.hotkeys.set_handsfree_state(False)
-        if is_listening:
-            return self.stop_dictation_and_inject()
-
-        captured = self.capture_selected_email()
-        res = self.start_dictation(mode="email_reply", force_selection_check=False)
-        with self._lock:
-            self.selected_context = captured.get("email_text") or ""
-        self.hotkeys.set_handsfree_state(True)
-
-        # Immediately generate and display the initial smart reply card on the Floating Pill!
-        def _auto_gen_initial_reply() -> None:
-            try:
-                self.generate_email_reply_action(
-                    email_text=captured.get("email_text") or "",
-                    user_instructions="",
-                    tone="professional",
-                    reply_intent="auto",
-                    sender_name=captured.get("sender_name") or "",
-                    subject=captured.get("subject") or "",
-                    auto_paste=False,
-                )
-            except Exception:
-                pass
-
-        threading.Thread(target=_auto_gen_initial_reply, daemon=True, name="AltMEmailAutoDraft").start()
-        return {**res, "captured_email": captured}
-
-    def get_available_email_reply_models(self) -> List[Dict[str, Any]]:
-        """
-        Returns the list of selectable AI models for `Rédiger une réponse` based on the API keys
-        configured by the user in Settings (`/api/keys`) + Local GPU Ollama.
-        """
-        settings = self.db.get_settings()
-        api_keys = self.db.get_api_keys()
-        default_prov = (settings.get("llm_provider") or "gemini").lower()
-        ollama_ok = bool(self.llm.get_ollama_status().get("available"))
-        ollama_mod = settings.get("ollama_model") or DEFAULT_OLLAMA_MODEL
-
-        has_gemini = bool((api_keys.get("GEMINI_API_KEY") or "").strip())
-        has_deepseek = bool((api_keys.get("DEEPSEEK_API_KEY") or "").strip())
-        has_claude = bool((api_keys.get("ANTHROPIC_API_KEY") or "").strip())
-        has_xai = bool((api_keys.get("XAI_API_KEY") or "").strip())
-        has_openai = bool((api_keys.get("OPENAI_API_KEY") or "").strip())
-
-        catalog = [
-            {
-                "id": "gemini:gemini-3.5-flash",
-                "provider": "gemini",
-                "model": "gemini-3.5-flash",
-                "label": "Gemini 3.5 Flash (Google AI)",
-                "key_name": "GEMINI_API_KEY",
-                "configured": has_gemini,
-                "is_default": default_prov == "gemini",
-            },
-            {
-                "id": "gemini:gemini-3-flash-preview",
-                "provider": "gemini",
-                "model": "gemini-3-flash-preview",
-                "label": "Gemini 3 Flash (Google AI)",
-                "key_name": "GEMINI_API_KEY",
-                "configured": has_gemini,
-                "is_default": False,
-            },
-            {
-                "id": "gemini:gemini-3.5-flash-lite",
-                "provider": "gemini",
-                "model": "gemini-3.5-flash-lite",
-                "label": "Gemini 3.5 Flash Lite (Google AI)",
-                "key_name": "GEMINI_API_KEY",
-                "configured": has_gemini,
-                "is_default": False,
-            },
-            {
-                "id": "deepseek:deepseek-chat",
-                "provider": "deepseek",
-                "model": "deepseek-chat",
-                "label": "DeepSeek V3 (DeepSeek API)",
-                "key_name": "DEEPSEEK_API_KEY",
-                "configured": has_deepseek,
-                "is_default": default_prov == "deepseek",
-            },
-            {
-                "id": "claude:claude-3-5-sonnet-latest",
-                "provider": "claude",
-                "model": "claude-3-5-sonnet-latest",
-                "label": "Claude 3.5 Sonnet (Anthropic)",
-                "key_name": "ANTHROPIC_API_KEY",
-                "configured": has_claude,
-                "is_default": False,
-            },
-            {
-                "id": "claude:claude-3-5-haiku-latest",
-                "provider": "claude",
-                "model": "claude-3-5-haiku-latest",
-                "label": "Claude 3.5 Haiku (Anthropic)",
-                "key_name": "ANTHROPIC_API_KEY",
-                "configured": has_claude,
-                "is_default": default_prov == "claude",
-            },
-            {
-                "id": "xai:grok-3-mini-fast",
-                "provider": "xai",
-                "model": "grok-3-mini-fast",
-                "label": "Grok 3 Mini Fast (xAI)",
-                "key_name": "XAI_API_KEY",
-                "configured": has_xai,
-                "is_default": default_prov == "xai",
-            },
-            {
-                "id": "openai:gpt-4o-mini",
-                "provider": "openai",
-                "model": "gpt-4o-mini",
-                "label": "GPT-4o Mini (OpenAI)",
-                "key_name": "OPENAI_API_KEY",
-                "configured": has_openai,
-                "is_default": default_prov == "openai",
-            },
-            {
-                "id": "openai:gpt-4o",
-                "provider": "openai",
-                "model": "gpt-4o",
-                "label": "GPT-4o (OpenAI)",
-                "key_name": "OPENAI_API_KEY",
-                "configured": has_openai,
-                "is_default": False,
-            },
-            {
-                "id": f"ollama:{ollama_mod}",
-                "provider": "ollama",
-                "model": ollama_mod,
-                "label": f"Ollama Local GPU ({ollama_mod})",
-                "key_name": "LOCAL_GPU",
-                "configured": ollama_ok,
-                "is_default": default_prov == "ollama",
-            },
-        ]
-        # Sort so configured models come first
-        catalog.sort(key=lambda m: (not m["configured"], not m["is_default"]))
-        return catalog
-
-    def generate_email_reply_action(
-        self,
-        email_text: str,
-        user_instructions: str = "",
-        tone: str = "professional",
-        reply_intent: str = "auto",
-        sender_name: str = "",
-        subject: str = "",
-        auto_paste: bool = False,
-        preferred_provider: Optional[str] = None,
-        preferred_model: Optional[str] = None,
-    ) -> Dict[str, Any]:
-        import uuid
-
-        settings = self.db.get_settings()
-        api_keys = self.db.get_api_keys()
-        dict_items = self.db.list_dictionary()
-        win_info = dict(self.last_external_win_info or get_active_window_info())
-
-        src_email = (email_text or "").strip()
-        if not src_email and self.last_captured_email:
-            src_email = (self.last_captured_email.get("email_text") or "").strip()
-        if not src_email:
-            src_email = (capture_selected_text_non_destructive(force_ctrl_c_fallback=True) or "").strip()
-
-        res = self.llm.generate_email_reply(
-            email_text=src_email or "(Message ouvert dans la messagerie)",
-            user_instructions=user_instructions,
-            tone=tone,
-            reply_intent=reply_intent,
-            sender_name=sender_name,
-            subject=subject,
-            settings=settings,
-            api_keys=api_keys,
-            dictionary_items=dict_items,
-            win_info=win_info,
-            preferred_provider=preferred_provider,
-            preferred_model=preferred_model,
-        )
-        reply_body = res.get("reply_body") or ""
-        if reply_body:
-            set_clipboard_unicode(reply_body)
-            if auto_paste:
-                target_hwnd = (
-                    (self.last_captured_email or {}).get("target_hwnd")
-                    or win_info.get("hwnd")
-                )
-                inject_text_at_cursor(
-                    text=reply_body,
-                    target_hwnd=target_hwnd,
-                    is_terminal=False,
-                )
-
-        avail_models = self.get_available_email_reply_models()
-        record = {
-            "id": f"em_{uuid.uuid4().hex[:8]}",
-            "created_at": time.strftime("%H:%M:%S"),
-            "email_text": src_email,
-            "user_instructions": user_instructions,
-            "tone": tone,
-            "reply_intent": reply_intent,
-            "preferred_provider": preferred_provider,
-            "preferred_model": preferred_model,
-            "available_models": avail_models,
-            **res,
-        }
-        with self._lock:
-            self.email_reply_history.insert(0, record)
-            self.email_reply_history = self.email_reply_history[:20]
-
-        self.ws_manager.broadcast_threadsafe(
-            {
-                "type": "email_reply_generated",
-                "result": record,
-            }
-        )
-        return record
-
-    def paste_email_reply(self, reply_text: str) -> Dict[str, Any]:
-        txt = (reply_text or "").strip()
+    def paste_text(self, text: str) -> Dict[str, Any]:
+        """Types `text` at the cursor of the last external window."""
+        txt = (text or "").strip()
         if not txt:
             return {"ok": False, "reason": "empty"}
-        target_hwnd = (
-            (self.last_captured_email or {}).get("target_hwnd")
-            or self.last_external_win_info.get("hwnd")
-        )
+        target_hwnd = self.last_external_win_info.get("hwnd")
         self.set_pill_focusable_win32(False, click_through=True)
         inject_text_at_cursor(
             text=txt,
@@ -2805,19 +2454,6 @@ class KaonaCoordinator:
             is_terminal=False,
         )
         return {"ok": True, "target_hwnd": target_hwnd}
-
-    def toggle_prompt_architect_mode(self) -> Dict[str, Any]:
-        with self._lock:
-            is_listening = (
-                self._sub_dictation_active
-                if self._active_conference_id is not None
-                else (self.state == "listening")
-            )
-            if is_listening:
-                self.hotkeys.set_handsfree_state(False)
-        if is_listening:
-            return self.stop_dictation_and_inject()
-        return self.start_dictation(mode="prompt_architect")
 
     def toggle_vision_aware_zone(self) -> Dict[str, Any]:
         """
@@ -3133,9 +2769,8 @@ class KaonaCoordinator:
             )
         self.audio_ducker.unduck_async()
 
-        # Ignore ultra-short accidental key taps (< 0.22s or silent), EXCEPT in email_reply mode where
-        # pressing Alt+M twice generates an automatic contextual reply without needing voice instructions!
-        if (audio_16k.size < 2800 or duration_sec < 0.22) and mode_used != "email_reply":
+        # Ignore ultra-short accidental key taps (< 0.22s or silent).
+        if audio_16k.size < 2800 or duration_sec < 0.22:
             self._rollback_live_typed_text(restore_clip=True)
             with self._lock:
                 if self._active_conference_id is not None:
@@ -3324,7 +2959,6 @@ class KaonaCoordinator:
 
             if (
                 not raw_text.strip()
-                and mode_used != "email_reply"
                 and settings.get("pipeline_mode") != "multimodal_audio"
             ):
                 self._rollback_live_typed_text(restore_clip=True)
@@ -3341,64 +2975,6 @@ class KaonaCoordinator:
                     {"type": "state_changed", "state": "idle", "recoverable": None}
                 )
                 return {"status": "empty_speech", "recoverable": None}
-
-            # Step 1a: Mode Réponse E-mail Intelligente (`Alt+M` / `mode="email_reply"`)
-            if mode_used == "email_reply":
-                clean_instr = ""
-                if raw_text.strip():
-                    clean_instr, _ = apply_deterministic_rules(
-                        raw_text.strip(),
-                        dict_items,
-                        snippets,
-                        voice_commands_config=vc_cfg,
-                    )
-                email_res = self.generate_email_reply_action(
-                    email_text=sel_ctx or "",
-                    user_instructions=clean_instr or raw_text.strip(),
-                    auto_paste=False,
-                )
-                reply_body = email_res.get("reply_body") or ""
-                if pending_rec and pending_rec.get("id"):
-                    self.db.delete_recoverable_dictation(pending_rec["id"])
-                em_entry = self.db.add_history_entry(
-                    {
-                        "raw_text": raw_text or "[Réponse E-mail Automatique Alt+M]",
-                        "polished_text": reply_body,
-                        "selected_context": sel_ctx,
-                        "mode": "email_reply",
-                        "pipeline_mode": "email_reply",
-                        "llm_provider": email_res.get("provider", "IA"),
-                        "llm_model": f"Réponse E-mail ({email_res.get('model', 'auto')})",
-                        "app_name": email_res.get("mail_app") or win_info.get("app_name", "Messagerie"),
-                        "app_exe": win_info.get("app_exe", ""),
-                        "window_title": win_info.get("window_title", ""),
-                        "style_id": "email",
-                        "audio_path": audio_rel_path,
-                        "duration_sec": duration_sec,
-                        "asr_latency_ms": asr_latency_ms,
-                        "llm_latency_ms": int(email_res.get("latency_ms") or 0),
-                        "total_latency_ms": asr_latency_ms + int(email_res.get("latency_ms") or 0),
-                        "watchdog_recoveries": watchdog_recoveries,
-                        "status": "success",
-                    }
-                )
-                with self._lock:
-                    self.state = "listening" if self._active_conference_id is not None else "idle"
-                self._ensure_pill_topmost_win32(win_info.get("hwnd"), click_through=False)
-                self.ws_manager.broadcast_threadsafe(
-                    {
-                        "type": "state_changed",
-                        "state": "injected",
-                        "polished_text": reply_body,
-                        "raw_text": raw_text or "Réponse E-mail Intelligente",
-                        "asr_latency_ms": asr_latency_ms,
-                        "llm_latency_ms": int(email_res.get("latency_ms") or 0),
-                        "total_latency_ms": asr_latency_ms + int(email_res.get("latency_ms") or 0),
-                        "entry": em_entry,
-                    }
-                )
-                self.ws_manager.broadcast_threadsafe({"type": "history_updated", "entry": em_entry})
-                return {"status": "email_reply_generated", "result": email_res, "entry": em_entry}
 
             # Step 1b: Check Spoken Quick Action Voice Commands (Create Note, Add Dictionary, Context Basket, Conference Bookmark, Search Google/Perplexity, Vision-Aware)
             qa_action, qa_arg = detect_quick_action_voice_command(raw_text, vc_cfg)
@@ -3582,41 +3158,28 @@ class KaonaCoordinator:
                 self.ws_manager.broadcast_threadsafe({"type": "history_updated", "entry": sq_entry})
                 return {"status": "selection_qa_answered", "answer": qa_ans, "entry": sq_entry}
 
-            # Step 2: Check Vision-Aware (`Alt+!`), Direct-at-Cursor Mode Prompt Architect, OR Spoken Voice Triggers
-            arch_voice_triggered, arch_stripped_text, arch_style_override = detect_prompt_architect_voice_trigger(
-                raw_text, vc_cfg
-            )
-            use_direct_architect = (
-                was_vision_aware
-                or mode_used == "prompt_architect"
-                or bool(settings.get("direct_prompt_architect_mode", False))
-                or arch_voice_triggered
-            )
+            # Step 2: Vision-Aware (`Alt+!`) builds a structured prompt from the selected screen area; otherwise standard polish
             trans_target_lang, text_for_polish = detect_translation_voice_trigger(
-                arch_stripped_text if arch_voice_triggered else raw_text,
+                raw_text,
                 default_target_lang=str(settings.get("translate_dictation_to", "off") or "off"),
                 voice_commands_enabled=bool(settings.get("voice_translation_commands", True)),
                 voice_commands_config=vc_cfg,
             )
 
-            if use_direct_architect and not (mode_used == "command" and bool(sel_ctx)):
+            if was_vision_aware and not (mode_used == "command" and bool(sel_ctx)):
                 arch_res = self.transform_prompt_architect(
                     raw_text=text_for_polish or raw_text,
-                    target_ide=str(settings.get("prompt_architect_default_ide", "antigravity") or "antigravity"),
-                    format_style=arch_style_override or str(settings.get("prompt_architect_default_style", "structured") or "structured"),
+                    target_ide="antigravity",
+                    format_style="structured",
                     include_workspace_context=True,
                     vision_capture=vision_capture_result if was_vision_aware else None,
                 )
                 polished_text = arch_res.get("structured_prompt") or text_for_polish
                 llm_latency_ms = int(arch_res.get("latency_ms") or 0)
-                prov_used = str(arch_res.get("provider") or "Prompt Architect")
-                model_used = (
-                    f"Vision-Aware Architect ({arch_res.get('model') or 'auto'})"
-                    if was_vision_aware
-                    else f"Prompt Architect ({arch_res.get('model') or 'auto'})"
-                )
+                prov_used = str(arch_res.get("provider") or "Vision-Aware")
+                model_used = f"Vision-Aware ({arch_res.get('model') or 'auto'})"
                 matched_words = []
-                mode_used = "prompt_architect"
+                mode_used = "vision_aware"
             else:
                 # Standard LLM Polish & Formatting (with Phonetic RAG & Screen Context)
                 polished_text, llm_latency_ms, prov_used, model_used, matched_words = self.llm.polish(
@@ -6041,15 +5604,6 @@ class ConferenceTranslateInput(BaseModel):
     target_lang: str = "en"
 
 
-class PromptArchitectInput(BaseModel):
-    raw_text: str
-    target_ide: str = "antigravity"
-    format_style: str = "structured"
-    preferred_provider: Optional[str] = None
-    include_workspace_context: bool = True
-    use_last_vision_capture: bool = False
-
-
 class ConferenceExportInput(BaseModel):
     export_format: str = "md_complete"
     include_timestamps: bool = True
@@ -6093,26 +5647,6 @@ class ConferenceBookmarkInput(BaseModel):
 class ContextBasketAddInput(BaseModel):
     text: Optional[str] = None
     label: Optional[str] = None
-
-
-class EmailReplyCaptureInput(BaseModel):
-    email_text: Optional[str] = None
-
-
-class EmailReplyGenerateInput(BaseModel):
-    email_text: str = ""
-    user_instructions: str = ""
-    tone: str = "professional"
-    reply_intent: str = "auto"
-    sender_name: str = ""
-    subject: str = ""
-    auto_paste: bool = False
-    preferred_provider: Optional[str] = None
-    preferred_model: Optional[str] = None
-
-
-class EmailReplyPasteInput(BaseModel):
-    reply_text: str
 
 
 def _sync_os_startup_entry(enabled: bool, start_minimized: bool = True) -> bool:
@@ -7070,80 +6604,6 @@ async def api_clear_context_basket():
     return coordinator.clear_context_basket()
 
 
-@app.get("/api/email-reply/state")
-async def api_get_email_reply_state():
-    return {
-        "captured_email": coordinator.last_captured_email,
-        "history": list(coordinator.email_reply_history),
-        "available_models": coordinator.get_available_email_reply_models(),
-    }
-
-
-@app.get("/api/email-reply/models")
-async def api_get_email_reply_models():
-    return {
-        "models": coordinator.get_available_email_reply_models(),
-    }
-
-
-@app.post("/api/email-reply/capture")
-async def api_capture_email_reply(payload: Optional[EmailReplyCaptureInput] = None):
-    custom_txt = payload.email_text if payload else None
-    return await asyncio.to_thread(coordinator.capture_selected_email, custom_txt)
-
-
-@app.post("/api/email-reply/generate")
-async def api_generate_email_reply(payload: EmailReplyGenerateInput):
-    return await asyncio.to_thread(
-        coordinator.generate_email_reply_action,
-        payload.email_text,
-        payload.user_instructions,
-        payload.tone,
-        payload.reply_intent,
-        payload.sender_name,
-        payload.subject,
-        payload.auto_paste,
-        payload.preferred_provider,
-        payload.preferred_model,
-    )
-
-
-@app.post("/api/email-reply/paste")
-async def api_paste_email_reply(payload: EmailReplyPasteInput):
-    return await asyncio.to_thread(coordinator.paste_email_reply, payload.reply_text)
-
-
-@app.post("/api/email-reply/shortcut")
-async def api_trigger_email_reply_shortcut():
-    return await asyncio.to_thread(coordinator.trigger_email_reply_shortcut)
-
-
-@app.post("/api/prompt-architect/transform")
-async def api_transform_prompt_architect(payload: PromptArchitectInput):
-    v_cap = None
-    if payload.use_last_vision_capture:
-        bounds = dict(coordinator.vision_aware_bounds)
-        v_cap = await asyncio.to_thread(
-            capture_screen_rectangle,
-            int(bounds.get("x", 360)),
-            int(bounds.get("y", 220)),
-            int(bounds.get("width", 540)),
-            int(bounds.get("height", 340)),
-            float(bounds.get("scale_factor", 1.0)),
-            VISION_CAPTURES_DIR,
-            True,
-        )
-    return await asyncio.to_thread(
-        coordinator.transform_prompt_architect,
-        payload.raw_text,
-        payload.target_ide,
-        payload.format_style,
-        payload.preferred_provider,
-        payload.include_workspace_context,
-        v_cap,
-    )
-
-
 @app.post("/api/vision-aware/toggle")
 async def api_toggle_vision_aware():
     return await asyncio.to_thread(coordinator.toggle_vision_aware_zone)
@@ -7315,6 +6775,7 @@ async def api_get_version():
         "build_tag": KAONA_BUILD_TAG,
         "up_to_date": True,
         "dictionary_count": len(coordinator.db.list_dictionary()),
+        "pokemon_lexicon_count": 1025,
         "ota_state": coordinator.updater.download_state,
     }
 
@@ -7428,7 +6889,7 @@ async def _handle_mobile_transcribe_payload(payload_dict: Dict[str, Any]) -> Dic
     if b64_audio:
         audio_bytes = base64.b64decode(b64_audio)
         ext = Path(str(payload_dict.get("filename") or "mobile.wav")).suffix.lower() or ".wav"
-        tmp_f = TMP_SUBTITLES_DIR / f"mob_{int(time.time() * 1000)}_{secrets.token_hex(4)}{ext}"
+        tmp_f = TMP_MEDIA_DIR / f"mob_{int(time.time() * 1000)}_{secrets.token_hex(4)}{ext}"
         try:
             tmp_f.write_bytes(audio_bytes)
             audio_f32 = await asyncio.to_thread(load_audio_16k_any, tmp_f)
@@ -8079,181 +7540,13 @@ async def api_voice_clone_delete(clone_id: str):
     }
 
 
-# ------------------------------------------------------------------
-# Studio Sous-Titres (.SRT / .VTT / .ASS) & Fichiers Media
-# ------------------------------------------------------------------
-class SubtitleTranscribePathInput(BaseModel):
-    file_path: str
-    language: str = "auto"
-    max_chars_per_line: int = 42
-    max_lines: int = 2
-    max_cue_sec: float = 5.5
+class PasteTextInput(BaseModel):
+    text: str
 
 
-class SubtitleRenderInput(BaseModel):
-    cues: List[Dict[str, Any]]
-    format: str = "srt"
-    max_chars_per_line: int = 42
-    max_lines: int = 2
-    use_translated: bool = False
-    bilingual: bool = False
-    title: str = "Kaona Speech Subtitles"
-
-
-class SubtitleTranslateInput(BaseModel):
-    cues: List[Dict[str, Any]]
-    target_lang: str
-    max_chars_per_line: int = 42
-    max_lines: int = 2
-    bilingual: bool = False
-    title: str = "Kaona Speech Subtitles"
-
-
-@app.post("/api/subtitles/transcribe-path")
-async def api_subtitles_transcribe_path(payload: SubtitleTranscribePathInput):
-    dict_items = coordinator.db.list_dictionary()
-    try:
-        return await asyncio.to_thread(
-            transcribe_media_file_to_subtitles,
-            payload.file_path,
-            coordinator.whisper,
-            dict_items,
-            payload.language,
-            int(payload.max_chars_per_line),
-            int(payload.max_lines),
-            float(payload.max_cue_sec),
-        )
-    except FileNotFoundError as e:
-        raise HTTPException(status_code=404, detail=str(e))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Erreur transcription média : {e}")
-
-
-@app.post("/api/subtitles/upload")
-async def api_subtitles_upload(
-    request: Request,
-    filename: str = "media.mp4",
-    language: str = "auto",
-    max_chars_per_line: int = 42,
-    max_lines: int = 2,
-    max_cue_sec: float = 5.5,
-):
-    import uuid as _uuid
-
-    safe_name = Path(filename or "media.mp4").name
-    ext = Path(safe_name).suffix.lower() or ".mp4"
-    tmp_path = TMP_SUBTITLES_DIR / f"upload_{_uuid.uuid4().hex[:10]}_{safe_name}"
-    try:
-        with open(tmp_path, "wb") as out_f:
-            async for chunk in request.stream():
-                if chunk:
-                    out_f.write(chunk)
-        dict_items = coordinator.db.list_dictionary()
-        res = await asyncio.to_thread(
-            transcribe_media_file_to_subtitles,
-            str(tmp_path),
-            coordinator.whisper,
-            dict_items,
-            language,
-            int(max_chars_per_line),
-            int(max_lines),
-            float(max_cue_sec),
-        )
-        res["filename"] = safe_name
-        res["stem"] = Path(safe_name).stem
-        for fmt_k in ("srt", "vtt", "ass", "txt"):
-            res["formats"][fmt_k] = render_subtitles(
-                res["cues"],
-                fmt_k,
-                int(max_chars_per_line),
-                int(max_lines),
-                title=Path(safe_name).stem,
-            )
-        return res
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Erreur transcription média : {e}")
-    finally:
-        try:
-            if tmp_path.exists():
-                tmp_path.unlink()
-        except Exception:
-            pass
-
-
-@app.post("/api/subtitles/render")
-async def api_subtitles_render(payload: SubtitleRenderInput):
-    fmt = payload.format.lower().strip(".")
-    rendered = render_subtitles(
-        cues=payload.cues,
-        fmt=fmt,
-        max_chars_per_line=int(payload.max_chars_per_line),
-        max_lines=int(payload.max_lines),
-        use_translated=bool(payload.use_translated),
-        bilingual=bool(payload.bilingual),
-        title=payload.title,
-    )
-    return {"ok": True, "format": fmt, "content": rendered}
-
-
-@app.post("/api/subtitles/translate")
-async def api_subtitles_translate(payload: SubtitleTranslateInput):
-    settings = coordinator.db.get_settings()
-    api_keys = coordinator.db.get_api_keys()
-    translated_cues = await asyncio.to_thread(
-        translate_subtitle_cues,
-        payload.cues,
-        payload.target_lang,
-        coordinator.llm,
-        settings,
-        api_keys,
-    )
-    formats = {
-        fmt_k: render_subtitles(
-            translated_cues,
-            fmt_k,
-            int(payload.max_chars_per_line),
-            int(payload.max_lines),
-            use_translated=True,
-            bilingual=bool(payload.bilingual),
-            title=payload.title,
-        )
-        for fmt_k in ("srt", "vtt", "ass", "txt")
-    }
-    return {
-        "ok": True,
-        "target_lang": payload.target_lang,
-        "cues": translated_cues,
-        "formats": formats,
-        # Lines left untranslated after a first success (the engine did not answer for them): shown, not hidden.
-        "untranslated": count_untranslated_cues(translated_cues, payload.target_lang),
-    }
-
-
-class SubtitleDubInput(BaseModel):
-    cues: List[Dict[str, Any]]
-    voice_id: str = "elise_studio_gpu"
-    target_lang: str = "en"
-    use_translated: bool = True
-
-
-@app.post("/api/subtitles/dub")
-async def api_subtitles_dub(payload: SubtitleDubInput):
-    cloner = getattr(coordinator.voice_companion, "voice_cloner", None)
-    if cloner is None:
-        raise HTTPException(status_code=500, detail="Moteur de clonage vocal GPU indisponible.")
-    try:
-        return await asyncio.to_thread(
-            dub_subtitles_with_voice,
-            payload.cues,
-            cloner,
-            payload.voice_id,
-            payload.target_lang,
-            bool(payload.use_translated),
-        )
-    except ValueError as err:
-        raise HTTPException(status_code=400, detail=str(err))
-    except Exception as err:
-        raise HTTPException(status_code=500, detail=f"Erreur doublage vocal : {err}")
+@app.post("/api/paste-text")
+async def api_paste_text(payload: PasteTextInput):
+    return await asyncio.to_thread(coordinator.paste_text, payload.text)
 
 
 # ------------------------------------------------------------------
@@ -8321,7 +7614,7 @@ async def api_suite_transcribe(payload: SuiteTranscribeInput, request: Request):
         target_path = payload.file_path
         if not target_path and payload.audio_base64:
             raw_bytes = _b64.b64decode(payload.audio_base64)
-            tmp_path = TMP_SUBTITLES_DIR / f"suite_{_uuid.uuid4().hex[:10]}.wav"
+            tmp_path = TMP_MEDIA_DIR / f"suite_{_uuid.uuid4().hex[:10]}.wav"
             tmp_path.write_bytes(raw_bytes)
             target_path = str(tmp_path)
         if not target_path:
@@ -8358,27 +7651,6 @@ async def api_suite_transcribe(payload: SuiteTranscribeInput, request: Request):
                 tmp_path.unlink()
             except Exception:
                 pass
-
-
-@app.post("/api/suite/subtitles")
-async def api_suite_subtitles(payload: SubtitleTranscribePathInput, request: Request):
-    t0 = time.perf_counter()
-    caller = request.headers.get("x-kaona-app", "kaona-suite-client")
-    if not bool(coordinator.db.get_settings().get("suite_bridge_enabled", True)):
-        raise HTTPException(status_code=403, detail="Le Pont Kaona Suite est désactivé dans les paramètres.")
-    dict_items = coordinator.db.list_dictionary()
-    res = await asyncio.to_thread(
-        transcribe_media_file_to_subtitles,
-        payload.file_path,
-        coordinator.whisper,
-        dict_items,
-        payload.language,
-        int(payload.max_chars_per_line),
-        int(payload.max_lines),
-        float(payload.max_cue_sec),
-    )
-    coordinator.suite_bridge.record_suite_call(caller, "/api/suite/subtitles", int((time.perf_counter() - t0) * 1000))
-    return res
 
 
 @app.post("/api/suite/tts")

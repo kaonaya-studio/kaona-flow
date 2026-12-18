@@ -231,7 +231,7 @@ export const VisionOverlay: React.FC = () => {
         }}
       >
         <InlineIcon icon={Mouse} size={12} /><b>Molette Haut/Bas</b> : Agrandir/Rétrécir • <b>Shift/Ctrl+Molette</b> : Largeur/Hauteur •{" "}
-        <b>Clic</b> : Figer • <b>Fin de dictée</b> = Génère & colle le Prompt Architect
+        <b>Clic</b> : Figer • <b>Fin de dictée</b> = Génère & colle un prompt structuré
       </div>
     </div>
   );

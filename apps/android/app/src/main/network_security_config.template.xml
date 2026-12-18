@@ -1,10 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
+  Template: app/build.gradle.kts writes res/xml/network_security_config.xml from it at each build,
+  with one <domain> per configured service host (kaona.apiUrl, kaona.relayUrl) in place of the
+  KAONA_SERVICE_DOMAINS marker. No service configured: no service domain, and the app sends nothing.
+
   Replaces the global android:usesCleartextTraffic="true".
 
   - Plain HTTP stays possible only because the ContinuityMic gateway of the PC is reached at an
-    address the user types or scans (192.168.x.x, 10.x, 100.64/10 Tailscale…). This file cannot
-    express address ranges, so the "private or Tailscale only" rule is enforced in code for every
+    address the user types or scans (192.168.x.x, 10.x, 100.64/10 mesh VPN…). This file cannot
+    express address ranges, so the "private or mesh-VPN only" rule is enforced in code for every
     gateway URL: KaonaConfigStore.isCleartextAllowed, applied by
     KaonaSpeechEngine.buildPcCandidateUrls.
   - Every public host the app talks to is HTTPS only, subdomains included: no downgrade to HTTP,
@@ -20,8 +24,8 @@
     </base-config>
 
     <domain-config cleartextTrafficPermitted="false">
-        <!-- Kaona ID, Kaona Clipboard relay, bug reports -->
-        <domain includeSubdomains="true">lucasmoreau.fr</domain>
+        <!-- Kaona ID, Kaona Clipboard relay, bug reports: hosts of the build -->
+        <!-- KAONA_SERVICE_DOMAINS -->
         <!-- Gemini -->
         <domain includeSubdomains="true">googleapis.com</domain>
         <!-- Groq Whisper -->

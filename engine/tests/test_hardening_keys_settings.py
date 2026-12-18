@@ -57,8 +57,17 @@ class EnvironmentOverridesTests(unittest.TestCase):
         self.assertEqual(updater._dev_env("KAONA_UPDATE_URL", "x"), os.environ.get("KAONA_UPDATE_URL") or "x")
         with mock.patch.object(updater, "_DEV_CHECKOUT", False), mock.patch.dict(os.environ, {"KAONA_UPDATE_URL": "https://evil.example"}):
             self.assertEqual(updater._dev_env("KAONA_UPDATE_URL", "https://official"), "https://official")
-        src = (ROOT / "engine/sync/kaona_id.py").read_text(encoding="utf-8")
-        self.assertIn("if _DEV_CHECKOUT else", src)
+        from engine import services_config
+
+        env = {"KAONA_API": "https://evil.example"}
+        with mock.patch.object(services_config, "_DEV_CHECKOUT", False), mock.patch.object(
+            services_config, "_FILE", ROOT / "no-such-file.json"
+        ), mock.patch.dict(os.environ, env):
+            self.assertEqual(services_config.api_base(), "")
+        with mock.patch.object(services_config, "_DEV_CHECKOUT", True), mock.patch.object(
+            services_config, "_FILE", ROOT / "no-such-file.json"
+        ), mock.patch.dict(os.environ, env):
+            self.assertEqual(services_config.api_base(), "https://evil.example")
 
 
 class DocumentationClaimsTests(unittest.TestCase):

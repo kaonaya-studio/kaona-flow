@@ -75,8 +75,8 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(hk.parse_shortcut_to_vks("⌘+⇧+A"), {hk.VK_LWIN, hk.VK_LSHIFT, ord("A")})
 
     def test_unknown_part_matches_nothing(self):
-        # Used to shrink to the known keys: "Ctrl+Fn" became bare Control, "Hyper+Space" bare Space.
-        self.assertEqual(hk.parse_shortcut_to_vks("Ctrl+Fn"), set())
+        # Used to shrink to the known keys: "Ctrl+Hyper" became bare Control, "Hyper+Space" bare Space.
+        self.assertEqual(hk.parse_shortcut_to_vks("Ctrl+Hyper"), set())
         self.assertEqual(hk.parse_shortcut_to_vks("Hyper+Space"), set())
 
     def test_windows_names_unchanged(self):
@@ -89,7 +89,7 @@ class MacShortcutChangeTests(unittest.TestCase):
     def test_bare_control_is_not_push_to_talk(self):
         events = []
         mgr = _mac_manager(events)
-        mgr.update_config({"shortcut_ptt": "F5", "shortcut_ptt_alt": "Ctrl+Win"})
+        mgr.update_config({"shortcut_ptt": "F5", "shortcut_ptt_alt": "Ctrl+Cmd"})
         _hold(mgr, [hk.VK_LCONTROL])
         _settle(events)
         self.assertEqual(events, [], "bare Control started a dictation")
@@ -119,7 +119,7 @@ class MacShortcutChangeTests(unittest.TestCase):
     def test_unreadable_ptt_is_off_not_right_control(self):
         events = []
         mgr = _mac_manager(events)
-        mgr.update_config({"shortcut_ptt": "Ctrl+Fn", "shortcut_ptt_alt": ""})
+        mgr.update_config({"shortcut_ptt": "Ctrl+Hyper", "shortcut_ptt_alt": ""})
         self.assertEqual(mgr.ptt_vks, set())
         _hold(mgr, [hk.VK_LCONTROL])
         _hold(mgr, [hk.VK_RCONTROL])
@@ -129,7 +129,34 @@ class MacShortcutChangeTests(unittest.TestCase):
     def test_blank_ptt_uses_mac_default(self):
         mgr = _mac_manager([])
         mgr.update_config({"shortcut_ptt": "", "shortcut_ptt_alt": ""})
-        self.assertEqual(mgr.ptt_vks, {hk.VK_RMENU})
+        self.assertEqual(mgr.ptt_vks, {hk.VK_FN})
+
+    def test_mac_defaults_are_fn_and_fn_space(self):
+        mgr = _mac_manager([])
+        mgr.update_config({"shortcut_ptt": "Ctrl+Win", "shortcut_ptt_alt": "", "shortcut_handsfree": "Ctrl+Win+Space"})
+        self.assertEqual(mgr.ptt_vks, {hk.VK_FN})
+        self.assertEqual(mgr.handsfree_vks, {hk.VK_FN, hk.VK_SPACE})
+
+    def test_space_after_push_to_talk_goes_hands_free(self):
+        events = []
+        mgr = _mac_manager(events)
+        mgr.update_config({"shortcut_ptt": "Ctrl+Win", "shortcut_ptt_alt": "", "shortcut_handsfree": "Ctrl+Win+Space"})
+        mgr._handle_key_event(hk.VK_FN, True, False)
+        _settle(events, 1)
+        mgr._handle_key_event(hk.VK_SPACE, True, False)
+        _settle(events, 2)
+        mgr._handle_key_event(hk.VK_SPACE, False, True)
+        mgr._handle_key_event(hk.VK_FN, False, True)
+        _settle(events, 3)
+        self.assertEqual(events, ["ptt_start", "promote"], events)
+
+    def test_empty_shortcuts_are_off(self):
+        mgr = _mac_manager([])
+        mgr.update_config({"shortcut_command": "", "shortcut_selection_rewrite": "", "shortcut_quick_rephrase": "",
+                           "shortcut_paste_last": ""})
+        self.assertEqual(mgr.selection_rewrite_vks, set())
+        self.assertEqual(mgr.quick_rephrase_vks, set())
+        self.assertEqual(mgr.paste_last_vks, set())
 
     def test_change_clears_keys_held_under_old_config(self):
         mgr = _mac_manager([])

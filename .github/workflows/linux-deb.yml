@@ -129,8 +129,9 @@ jobs:
           PY="$HOME/.local/share/kaona-speech/runtime/engine/.venv/bin/python"
           "$PY" -m unittest discover -s engine/tests -t .
 
-      # The .deb is kept only for a manual run, one day. A pull request still builds, installs and
-      # tests the package; it just does not store it.
+      # The .deb (111 MB) is kept only for a manual run, one day: the account's plan includes 0.5 GB of Actions
+      # storage, and one copy per pull request (7 days each) had reached 2.7 GB (10 Dec. 2026). A pull
+      # request still builds, installs and tests the package; it just does not store it.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: github.event_name == 'workflow_dispatch'
         with:

@@ -11,7 +11,6 @@ import {
   Layers,
   LayoutDashboard,
   Loader2,
-  Mail,
   Mic,
   Plus,
   RotateCcw,
@@ -19,7 +18,6 @@ import {
   Sparkles,
   Square,
   Volume1,
-  Wand2,
   X,
 } from "lucide-react";
 import {
@@ -45,9 +43,7 @@ export const FloatingPill: React.FC = () => {
     | "hands_free"
     | "command"
     | "conference"
-    | "prompt_architect"
     | "quick_rephrase"
-    | "email_reply"
     | "selection_qa"
     | "voice_companion"
   >("dictation");
@@ -91,20 +87,6 @@ export const FloatingPill: React.FC = () => {
     latency_ms?: number;
   } | null>(null);
   const [qaCopied, setQaCopied] = useState<boolean>(false);
-  const [emailReplyPopup, setEmailReplyPopup] = useState<{
-    id: string;
-    reply_body: string;
-    email_text?: string;
-    suggested_subject?: string;
-    sender_name?: string;
-    mail_app?: string;
-    provider?: string;
-    latency_ms?: number;
-    tone?: string;
-    reply_intent?: string;
-  } | null>(null);
-  const [emailCopied, setEmailCopied] = useState<boolean>(false);
-  const [emailRegenerating, setEmailRegenerating] = useState<boolean>(false);
   const [autoLearn, setAutoLearn] = useState<{
     id?: string;
     original: string;
@@ -394,15 +376,6 @@ export const FloatingPill: React.FC = () => {
                 latency_ms: data.latency_ms,
               });
             }
-          } else if (data.type === "email_reply_generated") {
-            if (data.result?.reply_body) {
-              setEmailCopied(false);
-              setEmailRegenerating(false);
-              setEmailReplyPopup(null);
-              if ((window.kaonaElectron as any)?.openReplyWindow) {
-                (window.kaonaElectron as any).openReplyWindow(data.result);
-              }
-            }
           } else if (data.type === "reload_window") {
             window.location.reload();
           } else if (data.type === "pill_drag_finished") {
@@ -549,7 +522,6 @@ export const FloatingPill: React.FC = () => {
       Boolean(uipiBlockedToast) ||
       Boolean(unfocusedNotepad) ||
       Boolean(selectionQaPopup) ||
-      Boolean(emailReplyPopup) ||
       rephraseVersions.length > 1;
     (window.kaonaElectron as any)?.setPillActiveOverlay?.(showVisualOverlay);
 
@@ -623,7 +595,6 @@ export const FloatingPill: React.FC = () => {
     uipiBlockedToast,
     unfocusedNotepad,
     selectionQaPopup,
-    emailReplyPopup,
     rephraseVersions,
     isHiddenByModeSetting,
     streamerDiscreetMode,
@@ -876,7 +847,6 @@ export const FloatingPill: React.FC = () => {
     !uipiBlockedToast &&
     !unfocusedNotepad &&
     !selectionQaPopup &&
-    !emailReplyPopup &&
     rephraseVersions.length <= 1
   ) {
     return <div ref={rootRef} className="w-screen h-screen bg-transparent pointer-events-none" />;
@@ -976,7 +946,7 @@ export const FloatingPill: React.FC = () => {
                   const ans = selectionQaPopup.answer;
                   setSelectionQaPopup(null);
                   try {
-                    await apiFetch("/api/email-reply/paste", {
+                    await apiFetch("/api/paste-text", {
                       method: "POST",
                       body: JSON.stringify({ reply_text: ans }),
                     });
@@ -999,186 +969,6 @@ export const FloatingPill: React.FC = () => {
           </div>
           <div className="max-h-[92px] overflow-y-auto rounded-xl bg-black/45 border border-white/10 px-3 py-2 text-[11.5px] leading-relaxed text-[#deddd7] select-text whitespace-pre-wrap">
             {selectionQaPopup.answer}
-          </div>
-        </div>
-      )}
-
-      {/* Feature #6: Mode Réponse E-mail Intelligente (Alt+M) Floating Card with 1-Click Tones & Intentions */}
-      {emailReplyPopup && (
-        <div
-          data-pill-hit="popup"
-          onMouseEnter={handleMouseEnter}
-          onMouseLeave={handleMouseLeave}
-          className="mb-2.5 w-[580px] max-w-[95vw] rounded-2xl bg-[#0e1017]/98 border border-[#c4a8ff]/45 p-3.5 text-xs text-[#f5f6fa] backdrop-blur-xl shadow-2xl flex flex-col gap-2 pointer-events-auto"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="w-6 h-6 rounded-lg bg-[#c4a8ff]/20 border border-[#c4a8ff]/40 flex items-center justify-center text-[#c4a8ff] shrink-0">
-                <Mail className="w-3.5 h-3.5" />
-              </span>
-              <div className="min-w-0">
-                <div className="font-semibold text-[#f5f6fa] text-[11.5px] flex items-center gap-1.5 truncate">
-                  <span>Réponse E-mail IA (Alt+M)</span>
-                  {emailReplyPopup.sender_name && (
-                    <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[#c4a8ff]/20 text-[#e4d5ff] border border-[#c4a8ff]/35 font-medium truncate">
-                      À : {emailReplyPopup.sender_name}
-                    </span>
-                  )}
-                  {emailRegenerating && (
-                    <Loader2 className="w-3.5 h-3.5 text-[#c4a8ff] animate-spin shrink-0" />
-                  )}
-                </div>
-              </div>
-            </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={async () => {
-                  const body = emailReplyPopup.reply_body;
-                  setEmailReplyPopup(null);
-                  try {
-                    await apiFetch("/api/email-reply/paste", {
-                      method: "POST",
-                      body: JSON.stringify({ reply_text: body }),
-                    });
-                  } catch {}
-                }}
-                className="px-2.5 py-1 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-[#0b0c10] font-semibold flex items-center gap-1 cursor-pointer transition-colors"
-                title="Coller directement dans la messagerie"
-              >
-                <Check className="w-3.5 h-3.5" /> Coller dans le mail
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  try {
-                    await navigator.clipboard.writeText(emailReplyPopup.reply_body);
-                  } catch {}
-                  setEmailCopied(true);
-                  window.setTimeout(() => setEmailCopied(false), 1200);
-                }}
-                className="px-2.5 py-1 rounded-lg bg-gradient-to-br from-[#c4a8ff] to-[#8fd3ff] hover:opacity-95 text-[#0b0c10] font-semibold flex items-center gap-1 cursor-pointer transition-opacity"
-              >
-                {emailCopied ? (
-                  <>
-                    <Check className="w-3.5 h-3.5 text-emerald-900" /> Copié !
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-3.5 h-3.5" /> Copier
-                  </>
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setEmailReplyPopup(null);
-                  window.kaonaElectron?.openDashboard();
-                }}
-                className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/18 text-[#f5f6fa] font-medium flex items-center gap-1 cursor-pointer transition-colors"
-                title="Ouvrir l'atelier Réponse E-mail dans Kaona Flow"
-              >
-                <LayoutDashboard className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setEmailReplyPopup(null)}
-                className="w-6 h-6 rounded-lg bg-white/8 hover:bg-white/16 flex items-center justify-center text-[#9ba1b3] hover:text-white cursor-pointer"
-                title="Fermer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </div>
-
-          {/* 1-Click Quick Intentions & Tones right inside the Floating Pill */}
-          <div className="flex flex-wrap items-center gap-1 pt-0.5">
-            {[
-              { id: "auto", label: "Auto" },
-              { id: "accept", label: "Accepter" },
-              { id: "schedule", label: "Créneau" },
-              { id: "clarify", label: "Précisions" },
-              { id: "acknowledge", label: "Accuser réception" },
-              { id: "decline", label: "Décliner" },
-            ].map((it) => {
-              const active = (emailReplyPopup.reply_intent || "auto") === it.id;
-              return (
-                <button
-                  key={it.id}
-                  type="button"
-                  disabled={emailRegenerating}
-                  onClick={async () => {
-                    setEmailRegenerating(true);
-                    try {
-                      await apiFetch("/api/email-reply/generate", {
-                        method: "POST",
-                        body: JSON.stringify({
-                          email_text: emailReplyPopup.email_text || "",
-                          tone: emailReplyPopup.tone || "professional",
-                          reply_intent: it.id,
-                          sender_name: emailReplyPopup.sender_name || "",
-                          subject: emailReplyPopup.suggested_subject || "",
-                        }),
-                      });
-                    } catch {
-                      setEmailRegenerating(false);
-                    }
-                  }}
-                  className={`px-2 py-0.5 rounded-md text-[10.5px] font-medium cursor-pointer transition-all ${
-                    active
-                      ? "bg-[#c4a8ff]/25 border border-[#c4a8ff]/60 text-[#f5f6fa]"
-                      : "bg-white/6 hover:bg-white/12 border border-white/10 text-[#9ba1b3] hover:text-white"
-                  }`}
-                >
-                  {it.label}
-                </button>
-              );
-            })}
-            <span className="h-3 w-[1px] bg-white/15 mx-0.5" />
-            {[
-              { id: "professional", label: "Pro" },
-              { id: "friendly", label: "Cordial" },
-              { id: "concise", label: "Concis" },
-              { id: "formal", label: "Formel" },
-              { id: "english", label: "EN" },
-            ].map((tn) => {
-              const active = (emailReplyPopup.tone || "professional") === tn.id;
-              return (
-                <button
-                  key={tn.id}
-                  type="button"
-                  disabled={emailRegenerating}
-                  onClick={async () => {
-                    setEmailRegenerating(true);
-                    try {
-                      await apiFetch("/api/email-reply/generate", {
-                        method: "POST",
-                        body: JSON.stringify({
-                          email_text: emailReplyPopup.email_text || "",
-                          tone: tn.id,
-                          reply_intent: emailReplyPopup.reply_intent || "auto",
-                          sender_name: emailReplyPopup.sender_name || "",
-                          subject: emailReplyPopup.suggested_subject || "",
-                        }),
-                      });
-                    } catch {
-                      setEmailRegenerating(false);
-                    }
-                  }}
-                  className={`px-2 py-0.5 rounded-md text-[10.5px] font-medium cursor-pointer transition-all ${
-                    active
-                      ? "bg-[#8fd3ff]/25 border border-[#8fd3ff]/60 text-[#f5f6fa]"
-                      : "bg-white/6 hover:bg-white/12 border border-white/10 text-[#9ba1b3] hover:text-white"
-                  }`}
-                >
-                  {tn.label}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="max-h-[84px] overflow-y-auto rounded-xl bg-black/50 border border-white/10 px-3 py-2 text-[11.5px] leading-relaxed text-[#e2e5ef] select-text whitespace-pre-wrap">
-            {emailReplyPopup.reply_body}
           </div>
         </div>
       )}
@@ -1681,7 +1471,7 @@ export const FloatingPill: React.FC = () => {
                 >
                   <span className="flex items-center gap-2">
                     {pillAppearance.pill_show_logo && (
-                      <img src="./orb-soft.png" alt="" className="w-3.5 h-3.5 object-contain shrink-0 block" />
+                      <img src="./orb-soft.png" alt="" className="w-3.5 h-3.5 object-contain shrink-0 block" style={{ transform: "translateY(-0.85px)" }} />
                     )}
                     <span>{lang === "fr" ? "Dicter" : t("status.ready")}</span>
                   </span>
@@ -1757,24 +1547,6 @@ export const FloatingPill: React.FC = () => {
                       <span className="inline-flex items-center gap-1 h-5 px-2 rounded-full bg-fuchsia-400/20 border border-fuchsia-400/45 text-[10.5px] leading-none font-semibold text-fuchsia-200 shrink-0">
                         <Command className="w-2.5 h-2.5 shrink-0" />
                         <span>Sélection (Alt+:)</span>
-                      </span>
-                    )}
-                    {mode === "email_reply" && (
-                      <span
-                        style={visuals.badgeStyle}
-                        className="inline-flex items-center gap-1 h-5 px-2 rounded-full text-[10.5px] leading-none font-semibold shrink-0"
-                      >
-                        <Mail className="w-2.5 h-2.5 shrink-0" />
-                        <span>Réponse (Alt+M)</span>
-                      </span>
-                    )}
-                    {mode === "prompt_architect" && (
-                      <span
-                        style={visuals.badgeStyle}
-                        className="inline-flex items-center gap-1 h-5 px-2 rounded-full text-[10.5px] leading-none font-semibold shrink-0"
-                      >
-                        <Wand2 className="w-2.5 h-2.5 shrink-0" />
-                        <span>Architecte</span>
                       </span>
                     )}
                     {contextBasketCount > 0 && mode !== "conference" && (

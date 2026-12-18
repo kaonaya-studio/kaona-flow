@@ -111,7 +111,7 @@ public enum KaonaNetworkGate {
     // applies only to the dedicated sessions below, never to `URLSession.shared`.
 
     /// The pinned session when `url` is `https` to the host of `engineBaseURL` or
-    /// `tailscaleEngineBaseURL` and a v3 fingerprint is stored; nil otherwise (normal session).
+    /// the fallback engine URL and a v3 fingerprint is stored; nil otherwise (normal session).
     public static func gatewaySession(for url: URL?) -> URLSession? {
         guard let url = url, url.scheme?.lowercased() == "https",
               let host = url.host?.lowercased(), !host.isEmpty else { return nil }

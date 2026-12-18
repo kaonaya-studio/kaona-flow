@@ -3,6 +3,7 @@ import { Send, X } from "lucide-react";
 import { useI18n } from "../i18n/I18nContext";
 import { playKaonaSound } from "../kaonaKit";
 import { KaonaCheck } from "./KaonaCheck";
+import { RELAY_BASE } from "../services";
 
 interface BugReportModalProps {
   open: boolean;
@@ -14,7 +15,8 @@ interface BugReportModalProps {
 
 type BugCategory = "bug" | "crash" | "ui" | "performance" | "other";
 
-const BUG_REPORT_ENDPOINT = "https://os.lucasmoreau.fr/api/kaona-os/bug-report";
+// "" when this build has no relay address: the report is not sent and the error message shows.
+const BUG_REPORT_ENDPOINT = RELAY_BASE ? `${RELAY_BASE}/api/kaona-os/bug-report` : "";
 
 export const BugReportModal: React.FC<BugReportModalProps> = ({
   open,
@@ -42,6 +44,7 @@ export const BugReportModal: React.FC<BugReportModalProps> = ({
     setSending(true);
     setError(null);
     try {
+      if (!BUG_REPORT_ENDPOINT) throw new Error("relay not configured");
       const res = await fetch(BUG_REPORT_ENDPOINT, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -87,15 +90,17 @@ export const BugReportModal: React.FC<BugReportModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-sm app-no-drag"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 app-no-drag"
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
+        style={{ backdropFilter: "blur(28px) saturate(1.4)", WebkitBackdropFilter: "blur(28px) saturate(1.4)" }}
+        data-glass-pane=""
         className={`w-full max-w-md rounded-2xl border p-5 shadow-2xl space-y-4 ${
           isDark
-            ? "bg-[#12131a] border-white/12 text-[#f4f3f8]"
-            : "bg-[#fcfbf9] border-black/12 text-zinc-900"
+            ? "bg-[#12131a]/80 border-white/12 text-[#f4f3f8]"
+            : "bg-[#fcfbf9]/85 border-white/12 text-zinc-900"
         }`}
       >
         <div className="flex items-start justify-between gap-3">
@@ -108,9 +113,7 @@ export const BugReportModal: React.FC<BugReportModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className={`p-1.5 rounded-xl cursor-pointer transition ${
-              isDark ? "hover:bg-white/10 text-zinc-400" : "hover:bg-black/5 text-zinc-500"
-            }`}
+            className={`k-aura k-aura--sm k-aura--icon k-aura--ghost cursor-pointer transition `}
           >
             <X className="w-4 h-4" />
           </button>
@@ -133,15 +136,10 @@ export const BugReportModal: React.FC<BugReportModalProps> = ({
                     key={cat.id}
                     type="button"
                     onClick={() => setCategory(cat.id)}
-                    className={`px-2.5 py-1.5 rounded-xl text-xs font-medium border cursor-pointer transition ${
-                      active
-                        ? "bg-[#c4a8ff]/20 border-[#c4a8ff]/60 text-[#d8c4ff]"
-                        : isDark
-                        ? "bg-white/[0.04] border-white/10 text-zinc-300 hover:bg-white/[0.08]"
-                        : "bg-black/[0.03] border-black/10 text-zinc-700 hover:bg-black/[0.06]"
-                    }`}
+                    aria-pressed={active}
+                    className="k-liquid k-liquid--sm cursor-pointer transition"
                   >
-                    {cat.label}
+                    <span className="k-lab">{cat.label}</span>
                   </button>
                 );
               })}
@@ -158,10 +156,12 @@ export const BugReportModal: React.FC<BugReportModalProps> = ({
               <span
                 className={`text-[10px] font-mono ${
                   trimmed.length > 0 && trimmed.length < 8
-                    ? "text-amber-400"
+                    ? isDark
+                      ? "text-amber-400"
+                      : "text-[#92400e]"
                     : isDark
                     ? "text-zinc-500"
-                    : "text-zinc-400"
+                    : "text-zinc-600"
                 }`}
               >
                 {trimmed.length} / 2000
@@ -174,8 +174,8 @@ export const BugReportModal: React.FC<BugReportModalProps> = ({
               placeholder={t("bug.messagePlaceholder")}
               className={`w-full rounded-xl border px-3 py-2.5 text-xs resize-none focus:outline-none select-text ${
                 isDark
-                  ? "bg-white/[0.04] border-white/10 text-zinc-100 placeholder:text-zinc-500 focus:border-[#c4a8ff]/50"
-                  : "bg-white border-black/12 text-zinc-900 placeholder:text-zinc-400 focus:border-violet-500"
+                  ? "bg-white/[0.04] border-white/10 text-zinc-100 placeholder:text-zinc-500 focus:border-(--kg-tint)/50"
+                  : "bg-white border-white/12 text-zinc-900 placeholder:text-zinc-400 focus:border-violet-500"
               }`}
             />
           </div>
@@ -195,20 +195,28 @@ export const BugReportModal: React.FC<BugReportModalProps> = ({
               placeholder={t("bug.contactPlaceholder")}
               className={`w-full rounded-xl border px-3 py-2 text-xs focus:outline-none select-text ${
                 isDark
-                  ? "bg-white/[0.04] border-white/10 text-zinc-100 placeholder:text-zinc-500 focus:border-[#c4a8ff]/50"
-                  : "bg-white border-black/12 text-zinc-900 placeholder:text-zinc-400 focus:border-violet-500"
+                  ? "bg-white/[0.04] border-white/10 text-zinc-100 placeholder:text-zinc-500 focus:border-(--kg-tint)/50"
+                  : "bg-white border-white/12 text-zinc-900 placeholder:text-zinc-400 focus:border-violet-500"
               }`}
             />
           </div>
 
           {error && (
-            <div className="p-2.5 rounded-xl bg-red-500/15 border border-red-400/35 text-red-200 text-xs">
+            <div
+              className={`p-2.5 rounded-xl bg-red-500/15 border border-red-400/35 text-xs ${
+                isDark ? "text-red-200" : "text-[#991b1b]"
+              }`}
+            >
               {error}
             </div>
           )}
 
           {sent && (
-            <div className="p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-400/35 text-emerald-200 text-xs flex items-center gap-2">
+            <div
+              className={`p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-400/35 text-xs flex items-center gap-2 ${
+                isDark ? "text-emerald-200" : "text-[#065f46]"
+              }`}
+            >
               <KaonaCheck className="w-3.5 h-3.5 shrink-0" />
               <span>{t("bug.sent")}</span>
             </div>
@@ -218,25 +226,17 @@ export const BugReportModal: React.FC<BugReportModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className={`px-3.5 py-2 rounded-xl text-xs font-medium border cursor-pointer ${
-                isDark
-                  ? "bg-white/[0.04] border-white/10 text-zinc-300 hover:bg-white/[0.08]"
-                  : "bg-black/[0.04] border-black/10 text-zinc-700 hover:bg-black/[0.08]"
-              }`}
+              className={`k-liquid k-liquid--sm cursor-pointer `}
             >
-              {t("bug.cancel")}
+              <span className="k-lab">{t("bug.cancel")}</span>
             </button>
             <button
               type="submit"
               disabled={!isValid || sending || sent}
-              className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition disabled:opacity-45 disabled:cursor-not-allowed ${
-                isDark
-                  ? "bg-[#c4a8ff] text-[#111218] hover:bg-[#d3bcff]"
-                  : "bg-zinc-900 text-white hover:bg-zinc-800"
-              }`}
+              className={`k-liquid k-liquid--sm flex items-center gap-1.5 cursor-pointer transition disabled:opacity-45 disabled:cursor-not-allowed k-liquid--accent`}
             >
               <Send className="w-3.5 h-3.5" />
-              <span>{sending ? t("bug.sending") : t("bug.send")}</span>
+              <span className="k-lab">{sending ? t("bug.sending") : t("bug.send")}</span>
             </button>
           </div>
         </form>

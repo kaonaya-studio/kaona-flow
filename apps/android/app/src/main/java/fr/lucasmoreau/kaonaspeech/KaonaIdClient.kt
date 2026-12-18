@@ -12,16 +12,19 @@ import java.util.UUID
 import java.util.concurrent.Executors
 
 /**
- * Kaona ID Cloud Client (https://kaona-api.lucasmoreau.fr) for Kaona Flow Android.
+ * Kaona ID Cloud Client ([KaonaServices.apiBase], set at build time) for Kaona Flow Android.
  * Handles passwordless Magic Link authentication, incremental vault sync
  * (dictionary, snippets, notes, history, and automatic ContinuityMic PC pairing),
  * and API key sync (Gemini, Groq, OpenAI).
  *
- * Strictly disabled whenever KaonaConfigStore.isStrictLocalOnly(context) is true.
+ * Strictly disabled whenever KaonaConfigStore.isStrictLocalOnly(context) is true, and when the
+ * build has no account server (every call answers "not configured", nothing is sent).
  */
 object KaonaIdClient {
 
-    const val BASE_URL = "https://kaona-api.lucasmoreau.fr"
+    /** Account server of the build, or "" (then every call answers [NOT_CONFIGURED]). */
+    val BASE_URL: String get() = KaonaServices.apiBase
+    const val NOT_CONFIGURED = "Kaona ID is not configured in this build"
     private val executor = Executors.newCachedThreadPool()
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -371,7 +374,7 @@ object KaonaIdClient {
 
     private fun applyGatewayPairingJson(context: Context, obj: JSONObject) {
         // Tant qu'un appairage v3 existe (TLS épinglé, secret par appareil), cet ancien
-        // élément (format v2 : psk, lan_url, tailscale_url) n'écrase rien, ni secret ni adresses.
+        // élément (format v2 : psk, lan_url et l’URL de repli) n'écrase rien, ni secret ni adresses.
         if (KaonaConfigStore.isGatewayV3Paired(context)) return
         val lanUrl = obj.optString("lan_url", "").trim()
         val tailscaleUrl = obj.optString("tailscale_url", "").trim()
@@ -448,6 +451,8 @@ object KaonaIdClient {
         bearerToken: String?,
         body: JSONObject?
     ): ApiResult {
+        val base = BASE_URL
+        if (base.isEmpty() || !urlStr.startsWith("$base/")) return ApiResult(false, NOT_CONFIGURED)
         var conn: HttpURLConnection? = null
         return try {
             conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {

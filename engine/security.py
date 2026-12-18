@@ -35,12 +35,11 @@ WS_SUBPROTOCOL = "kaona"
 MOBILE_PATH = "/api/mobile/transcribe"
 
 # Le jeton publié dans speech-bridge.json pour les autres apps Kaona n'ouvre que
-# ces routes (transcription, sous-titres, synthèse vocale, état). Jamais l'historique, le
+# ces routes (transcription, synthèse vocale, état). Jamais l'historique, le
 # coffre, les réglages, les mises à jour, ni /api/suite/action (dictée au curseur).
 SUITE_SCOPED_PATHS = frozenset({
     "/api/suite/status",
     "/api/suite/transcribe",
-    "/api/suite/subtitles",
     "/api/suite/tts",
     "/api/suite/vram/release",
 })

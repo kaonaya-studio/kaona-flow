@@ -17,7 +17,7 @@
 //   KAONA_MSIX_PUBLISHER       Package/Identity/Publisher  (default CN=Kaonaya)
 // To sideload a local test build, sign it with a test certificate whose subject equals the
 // publisher (signtool sign /fd SHA256 /f test.pfx ...) and trust that certificate first
-// (in Windows Sandbox, not on the everyday PC).
+// (on a separate test machine, not on an everyday computer).
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";

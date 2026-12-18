@@ -27,7 +27,7 @@ object KaonaGatewayEnrollment {
             val secret: String,
             val pcName: String,
             val port: Int,
-            /** Première adresse Tailscale valide renvoyée par le PC, ou null. */
+            /** Première adresse de repli VPN valide renvoyée par le PC, ou null. */
             val tailscaleHost: String?
         ) : Result()
 
@@ -117,7 +117,7 @@ object KaonaGatewayEnrollment {
 
     /**
      * Enregistre l'inscription réussie : secret dans le Keystore, base https://hôte:port, repli
-     * Tailscale, ancien secret v1 effacé. False si le Keystore refuse (rien n'est alors changé).
+     * mesh VPN, ancien secret v1 effacé. False si le Keystore refuse (rien n'est alors changé).
      */
     fun apply(context: Context, link: KaonaConfigStore.PairingLink.V3, ok: Result.Success): Boolean {
         if (!KaonaConfigStore.saveGatewayV3(context, ok.deviceId, ok.secret, link.fingerprint)) return false

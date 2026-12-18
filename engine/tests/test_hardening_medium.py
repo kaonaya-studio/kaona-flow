@@ -104,7 +104,7 @@ class ElectronHardeningTests(unittest.TestCase):
         # Since 608d78e every window takes appWebPreferences() (window-security.cjs), which
         # sets the locked options after `extra`, so a window cannot relax them.
         self.assertEqual(re.findall(r"webPreferences:\s*\{", main), [])
-        self.assertEqual(len(re.findall(r"webPreferences:\s*appWebPreferences\(", main)), 4)
+        self.assertEqual(len(re.findall(r"webPreferences:\s*appWebPreferences\(", main)), 3)
         sec = (ROOT / "apps/desktop/electron/window-security.cjs").read_text(encoding="utf-8")
         body = sec[sec.index("function secureWebPreferences"):]
         body = body[: body.index("module.exports")]

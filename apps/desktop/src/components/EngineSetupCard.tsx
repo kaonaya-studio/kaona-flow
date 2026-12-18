@@ -45,9 +45,9 @@ export const EngineSetupCard: React.FC = () => {
   return (
     <div
       role="status"
-      className="max-w-4xl mx-auto p-4 rounded-2xl border bg-[#c4a8ff]/[0.08] border-[#c4a8ff]/35 text-sm flex items-start gap-3"
+      className="max-w-4xl mx-auto p-4 rounded-2xl border bg-(--kg-tint)/[0.08] border-(--kg-tint)/35 text-sm flex items-start gap-3"
     >
-      <Cpu className="w-5 h-5 shrink-0 mt-0.5 text-[#c4a8ff]" />
+      <Cpu className="w-5 h-5 shrink-0 mt-0.5 text-(--kg-tint-ink)" />
       <div className="flex-1 min-w-0 space-y-1">
         <div className="font-semibold">{t("engineSetup.title")}</div>
         <p className="text-xs opacity-80">
@@ -59,15 +59,15 @@ export const EngineSetupCard: React.FC = () => {
         </p>
       </div>
       {state === "installing" ? (
-        <Loader2 className="w-5 h-5 shrink-0 animate-spin text-[#c4a8ff]" aria-hidden="true" />
+        <Loader2 className="w-5 h-5 shrink-0 animate-spin text-(--kg-tint-ink)" aria-hidden="true" />
       ) : (
         <button
           type="button"
           onClick={start}
-          className="shrink-0 px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#c4a8ff] text-[#1a1325] hover:brightness-110 flex items-center gap-1.5"
+          className="k-liquid k-liquid--sm shrink-0 flex items-center gap-1.5 k-liquid--accent"
         >
           {state === "failed" ? <RotateCcw className="w-3.5 h-3.5" /> : <Download className="w-3.5 h-3.5" />}
-          {state === "failed" ? t("engineSetup.retry") : t("engineSetup.install")}
+          <span className="k-lab">{state === "failed" ? t("engineSetup.retry") : t("engineSetup.install")}</span>
         </button>
       )}
     </div>

@@ -49,7 +49,7 @@ public final class KaonaFrenchTypingEngine {
     private var lastCompletionPrefix: String = ""
     private var lastCompletionWords: [String] = []
 
-    /// Per-character spatial touch memory for the active word (runner-up probability model)
+    /// Per-character spatial touch memory for the active word (Apple TIKeyboardInputManager-like runner-up probability model)
     public struct SpatialTapRecord {
         public let char: Character
         public let runnerUp: Character?
@@ -2824,7 +2824,7 @@ public final class KaonaFrenchTypingEngine {
         appendInserted(out)
     }
 
-    /// Inserts a glide-typed word cleanly with smart leading/trailing spacing.
+    /// Inserts a QuickPath swiped word cleanly with smart leading/trailing spacing.
     public func commitSwipedWord(
         _ rawWord: String,
         isUppercaseStart: Bool,

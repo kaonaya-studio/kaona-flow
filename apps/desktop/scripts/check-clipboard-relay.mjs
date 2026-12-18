@@ -1,4 +1,4 @@
-// Kaona Clipboard in Kaona Flow: the relay's token comes from the engine, which holds the
+// Kaona Clipboard in Kaona Flow, lot G2: the relay's token comes from the engine, which holds the
 // Kaona ID session (engine/sync/clipboard_relay.py). The relay gets that token and the sync key,
 // never the session. (npm test)
 import assert from "node:assert/strict";
@@ -10,6 +10,8 @@ import { fileURLToPath } from "node:url";
 
 const req = createRequire(import.meta.url);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+// Addresses of the tests: example.com only, never those of a build.
+req("../electron/services.cjs").configure({ api: "https://api.example.com", relay: "https://relay.example.com" });
 const kc = req("../electron/kaona-clipboard.cjs");
 const hubCjs = req("../electron/clipboard-hub.cjs");
 
@@ -79,7 +81,7 @@ await test("Flow hub: a share carries the engine's relay token, never a Kaona ID
   try {
     await hubCjs.createClipboardHub(fx.deps).init();
     await fx.invoke("kaona-flow:clipboard-add-text", "bonjour");
-    const share = relayCalls.find((c) => c.url === "https://os.lucasmoreau.fr/api/kaona-clipboard/share");
+    const share = relayCalls.find((c) => c.url === "https://relay.example.com/api/kaona-clipboard/share");
     assert.ok(share, "the share went to the relay");
     assert.equal(share.headers["X-Kaona-Relay-Token"], TOKEN);
     assert.match(share.headers["X-Kaona-Sync-Key"], /^[0-9a-f]{32}$/);

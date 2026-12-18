@@ -4,8 +4,13 @@ import { initKaonaKitEnvironment, listenKaonaSounds } from "./kaonaKit";
 import { App } from "./App";
 import { openEngineSocket } from "./api";
 import "./index.css";
+import "./aura-g.js";
+import { initAccentColor } from "./accentColor";
+import { initLocalUi } from "./localUi";
 
 initKaonaKitEnvironment();
+initAccentColor();
+initLocalUi();
 listenKaonaSounds();
 
 // Smart scrollbars (index.css): the scrolled element carries data-scrolling while it moves and for

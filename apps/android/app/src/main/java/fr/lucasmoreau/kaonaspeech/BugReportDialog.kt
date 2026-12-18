@@ -23,12 +23,14 @@ import java.net.URL
 import java.util.concurrent.Executors
 
 /**
- * Kaona Suite Secure Bug Report Modal -> Centralized Relay (https://os.lucasmoreau.fr/api/kaona-os/bug-report).
+ * Kaona Suite Secure Bug Report Modal -> Centralized Relay (`<relay>/api/kaona-os/bug-report`, relay of the build).
+ * Without a relay in the build, sending fails at once and nothing leaves the phone.
  * Never embeds any raw webhook URL in client code.
  */
 object BugReportDialog {
 
-    private const val RELAY_ENDPOINT = "https://os.lucasmoreau.fr/api/kaona-os/bug-report"
+    private val RELAY_ENDPOINT: String
+        get() = KaonaServices.relayBase.let { if (it.isEmpty()) "" else "$it/api/kaona-os/bug-report" }
     private val executor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -270,8 +272,9 @@ object BugReportDialog {
 
             executor.execute {
                 var conn: HttpURLConnection? = null
-                val ok = try {
-                    conn = (URL(RELAY_ENDPOINT).openConnection() as HttpURLConnection).apply {
+                val endpoint = RELAY_ENDPOINT
+                val ok = endpoint.isNotEmpty() && try {
+                    conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                         requestMethod = "POST"
                         connectTimeout = 8000
                         readTimeout = 12000

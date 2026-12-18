@@ -256,8 +256,14 @@ def _patch_coordinator(main_mod) -> None:
     # (stored, so the dashboard displays the real shortcut).
     try:
         db = main_mod.coordinator.db
-        if (db.get_settings().get("shortcut_ptt") or "RightCtrl") == "RightCtrl":
-            main_mod.coordinator.hotkeys.update_config(db.update_settings({"shortcut_ptt": "RightAlt"}))
+        current = db.get_settings()
+        moved = {}
+        if (current.get("shortcut_ptt") or "Ctrl+Win") in ("RightCtrl", "Ctrl+Win"):
+            moved["shortcut_ptt"] = "Fn"
+        if (current.get("shortcut_handsfree") or "Ctrl+Win+Space") == "Ctrl+Win+Space":
+            moved["shortcut_handsfree"] = "Fn+Space"
+        if moved:
+            main_mod.coordinator.hotkeys.update_config(db.update_settings(moved))
     except Exception:
         pass
 

@@ -110,17 +110,10 @@ class LinuxHotkeyManager(win_hotkeys.GlobalHotkeyManager):
             self._spawn(self.on_quick_rephrase_trigger)
         elif action_id == "quick_rephrase_prev":
             self._spawn(self.on_quick_rephrase_prev_trigger)
-        elif action_id == "prompt_architect":
-            if self.on_prompt_architect_trigger:
-                self._handsfree_active = not self._handsfree_active
-                self._ptt_active = False
-                self._spawn(self.on_prompt_architect_trigger)
         elif action_id == "context_basket":
             self._spawn(self.on_context_basket_trigger)
         elif action_id == "conference_bookmark":
             self._spawn(self.on_conference_bookmark_trigger)
-        elif action_id == "email_reply":
-            self._spawn(self.on_email_reply_trigger)
         elif action_id == "vision_aware":
             self._spawn(self.on_vision_aware_trigger)
 

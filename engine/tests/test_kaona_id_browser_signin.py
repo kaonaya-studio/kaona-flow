@@ -8,6 +8,8 @@ import json
 import tempfile
 import time
 import unittest
+
+from engine.tests import _services
 from pathlib import Path
 from unittest import mock
 
@@ -85,15 +87,15 @@ class BrowserSignInTests(unittest.TestCase):
         self.assertEqual(body["app"], "kaona-flow")
         self.assertTrue(body["device"].startswith("Kaona Speech"))
         self.assertEqual(st["browser_sign_in"]["code"], "ABCD-EFGH")
-        self.assertEqual(st["browser_sign_in"]["url"], "https://kaona.lucasmoreau.fr/id/approve?lang=fr#code=ABCD-EFGH")
-        self.assertEqual(st["browser_sign_in"]["page"], "kaona.lucasmoreau.fr/id/approve")
+        self.assertEqual(st["browser_sign_in"]["url"], "https://site.example.com/id/approve?lang=fr#code=ABCD-EFGH")
+        self.assertEqual(st["browser_sign_in"]["page"], "site.example.com/id/approve")
         self.assertGreater(st["browser_sign_in"]["expires_in"], 290)
 
     def test_code_without_dash_is_shown_as_abcd_efgh_and_english_page_by_default(self):
         self.api.start_answer = (200, {"code": "abcdefgh", "pollToken": POLL_TOKEN, "interval": 2})
         st, _ = self._start("de")
         self.assertEqual(st["browser_sign_in"]["code"], "ABCD-EFGH")
-        self.assertEqual(st["browser_sign_in"]["url"], "https://kaona.lucasmoreau.fr/id/approve#code=ABCD-EFGH")
+        self.assertEqual(st["browser_sign_in"]["url"], "https://site.example.com/id/approve#code=ABCD-EFGH")
 
     def test_poll_token_never_leaves_the_engine(self):
         st, attempt = self._start()
@@ -304,6 +306,15 @@ class SessionKeyringEntryTests(unittest.TestCase):
         kaona_id.SESSION_TOKEN_PATH.write_bytes(b"keyring:v1")
         self.assertIsNone(self.sync._get("token"))
         self.assertEqual(self.store[("Kaona Speech", "api-keys")], '{"GEMINI_API_KEY": "AIza-x"}')
+
+
+
+def setUpModule():
+    _services.start()
+
+
+def tearDownModule():
+    _services.stop()
 
 
 if __name__ == "__main__":

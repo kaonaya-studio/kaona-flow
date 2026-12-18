@@ -1,7 +1,7 @@
 """
 Signature des requêtes de la passerelle mobile.
 
-Le secret d'appairage ne circule pas sur le réseau. Chaque requête porte :
+Le secret d'appairage ne circule plus sur le réseau. Chaque requête porte :
 
     X-Kaona-Timestamp  secondes Unix (entier, en texte)
     X-Kaona-Nonce      16 à 64 caractères [A-Za-z0-9_-], jamais réutilisé
@@ -16,9 +16,9 @@ Chaîne canonique (lignes séparées par « \n », encodée en UTF-8) :
     nonce
     hex( SHA-256( octets exacts du corps ) )   (corps vide : SHA-256 de rien)
 
-Schéma v1 : il empêche de voler le secret en écoutant le réseau et de rejouer une requête, mais
-le contenu circule en clair (HTTP). Il n'est accepté que sur l'ancien port, si l'utilisateur
-a activé « anciens appareils ».
+Limite de la v1 : elle empêche de voler le secret en écoutant le réseau et de rejouer une
+requête, mais le contenu circule en clair (HTTP). Elle n'est plus acceptée que sur l'ancien port,
+si l'utilisateur l'a réactivée (« anciens appareils »).
 
 Appairage v3 : TLS épinglé + un secret par appareil, schéma KAONA-HMAC-V2.
 
@@ -126,7 +126,7 @@ class RequestVerifier:
         sig = (headers.get(HEADER_SIG) or "").strip().lower()
         if not ts or not nonce or not sig:
             return False, "unsigned"
-        # Chiffres ASCII seulement : validation stricte avant la conversion.
+        # Chiffres ASCII seulement (« ² » passait isdigit() puis faisait planter int()).
         ts_value = parse_ascii_uint(ts)
         if ts_value is None or not _NONCE_RE.match(nonce) or not _SIG_RE.match(sig):
             return False, "bad_signature"

@@ -280,7 +280,7 @@ struct KaonaSpeechApp: App {
             return
         }
 
-        // Format v2: Secret must be in `psk`, host must be private/Tailscale,
+        // Format v2: Secret must be in `psk`, host must be private/mesh-VPN,
         // and confirmation alert must be displayed before applying.
         // L'hôte ne contient que des caractères de nom ou d'IPv4, et le
         // port est un entier. Sinon `host=evil.com/a.local` ou `port=1@evil.com`
@@ -5280,7 +5280,7 @@ struct KaonaSpeechDashboardView: View {
         )
     }
 
-    // MARK: - Secure Bug Report Modal (`POST https://os.lucasmoreau.fr/api/kaona-os/bug-report`)
+    // MARK: - Secure Bug Report Modal (`POST <relay>/api/kaona-os/bug-report`, KaonaServices.relayBase)
     private var kaonaBugReportModalView: some View {
         NavigationStack {
             ZStack {

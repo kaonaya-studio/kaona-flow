@@ -1,0 +1,16 @@
+// Addresses of the online services, for every target (project-level configuration).
+//
+// Hosts only, without "https://": in this file "//" starts a comment. The app adds the scheme.
+//   KAONA_API_HOST    Kaona ID account server
+//   KAONA_RELAY_HOST  share relay and bug-report relay
+//
+// The repository holds none. Put the real hosts in Kaona.local.xcconfig next to this file
+// (ignored by git), for example:
+//   KAONA_API_HOST = api.example.com
+//   KAONA_RELAY_HOST = relay.example.com
+// A missing or invalid host turns the feature off: nothing is sent and nothing pairs.
+
+KAONA_API_HOST =
+KAONA_RELAY_HOST =
+
+#include? "Kaona.local.xcconfig"

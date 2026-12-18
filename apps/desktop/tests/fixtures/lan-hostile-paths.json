@@ -1,0 +1,166 @@
+{
+ "$comment": "kaona-lan/1 hostile relative paths. Shared by the Node, Swift and Kotlin implementations: every 'reject' input must be refused by safeRelPath, every 'accept' input must normalize to 'out' (NFC, '/' separators). 'collisions' pairs must share a collision key, except where noted. Version 2: names holding C1 controls, U+061C, U+200B-200F, U+202A-202E, U+2060-2069, U+FEFF, U+2028 or U+2029 are refused.",
+ "version": 2,
+ "reject": [
+  "",
+  "/",
+  "/abs.txt",
+  "//server/share/x.txt",
+  "\\\\server\\share\\y.txt",
+  "a\\b.txt",
+  "\\lead.txt",
+  "C:/abs.txt",
+  "C:\\abs.txt",
+  "C:rel.txt",
+  "..",
+  "../",
+  "../evil.txt",
+  "a/../../evil.txt",
+  "a/..",
+  "./a.txt",
+  "a/./b.txt",
+  "a//b.txt",
+  "a/",
+  "a\b.txt",
+  "..\\evil.txt",
+  "ads.txt:stream",
+  "ads2.txt::$DATA",
+  "trail./x.txt",
+  "trail /y.txt",
+  "x.txt.",
+  "x.txt ",
+  "CON",
+  "con.txt",
+  "sub/NUL.txt",
+  "COM1",
+  "com\u00b9.txt",
+  "LPT9.log",
+  "aux",
+  "AUX.tar.gz",
+  "conin$",
+  "CONOUT$.txt",
+  "a\u0000b.txt",
+  "tab\there.txt",
+  "new\nline.txt",
+  "del\u007f.txt",
+  "esc\u001b.txt",
+  "lt<.txt",
+  "gt>.txt",
+  "quote\".txt",
+  "pipe|.txt",
+  "q?.txt",
+  "star*.txt",
+  "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.txt",
+  "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9.txt",
+  "d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d",
+  "a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/b",
+  "file.kaona-part",
+  "dir/.x.KAONA-PART",
+  "\\\\?\\C:\\x.txt",
+  "a\\..\\evil.txt",
+  "facture\u202efdp.exe",
+  "facture\u202dexe.pdf",
+  "a\u202a.txt",
+  "a\u202b.txt",
+  "a\u202c.txt",
+  "x\u2066y.txt",
+  "x\u2067y.txt",
+  "x\u2068y.txt",
+  "x\u2069y.txt",
+  "rtl\u200fmark.txt",
+  "ltr\u200emark.txt",
+  "arabic\u061cmark.txt",
+  "zero\u200bwidth.txt",
+  "zwnj\u200c.txt",
+  "zwj\u200d.txt",
+  "word\u2060joiner.txt",
+  "invisible\u2062times.txt",
+  "bom\ufeff.txt",
+  "\ufefflead.txt",
+  "line\u2028sep.txt",
+  "para\u2029sep.txt",
+  "c1\u0085.txt",
+  "c1\u0080.txt",
+  "c1\u009f.txt",
+  "dir\u202e/a.txt"
+ ],
+ "accept": [
+  {
+   "in": "rapport.pdf",
+   "out": "rapport.pdf"
+  },
+  {
+   "in": "Dossier \u00e9/a.txt",
+   "out": "Dossier \u00e9/a.txt"
+  },
+  {
+   "in": "cafe\u0301.txt",
+   "out": "caf\u00e9.txt"
+  },
+  {
+   "in": ".hidden",
+   "out": ".hidden"
+  },
+  {
+   "in": "...txt",
+   "out": "...txt"
+  },
+  {
+   "in": " lead.txt",
+   "out": " lead.txt"
+  },
+  {
+   "in": "con-tract.txt",
+   "out": "con-tract.txt"
+  },
+  {
+   "in": "COM10.txt",
+   "out": "COM10.txt"
+  },
+  {
+   "in": "ok/\uff0e\uff0e/fullwidth.txt",
+   "out": "ok/\uff0e\uff0e/fullwidth.txt"
+  },
+  {
+   "in": "ok/..\u2215notparent.txt",
+   "out": "ok/..\u2215notparent.txt"
+  },
+  {
+   "in": "%TEMP%/env.txt",
+   "out": "%TEMP%/env.txt"
+  },
+  {
+   "in": "~/home.txt",
+   "out": "~/home.txt"
+  },
+  {
+   "in": "emoji \ud83d\ude00.txt",
+   "out": "emoji \ud83d\ude00.txt"
+  },
+  {
+   "in": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.txt",
+   "out": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.txt"
+  },
+  {
+   "in": "d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d",
+   "out": "d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d"
+  }
+ ],
+ "collisions": [
+  {
+   "a": "x.txt",
+   "b": "X.TXT"
+  },
+  {
+   "a": "caf\u00e9.txt",
+   "b": "cafe\u0301.txt"
+  }
+ ],
+ "distinct": [
+  {
+   "a": "Stra\u00dfe",
+   "b": "STRASSE",
+   "note": "lowercase folding only, no full case folding: two distinct names on NTFS and APFS"
+  }
+ ]
+}

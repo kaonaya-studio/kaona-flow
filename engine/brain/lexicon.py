@@ -1,7 +1,11 @@
 import difflib
+import json
 import re
 import unicodedata
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
+
+POKEMON_JSON_PATH = Path(__file__).resolve().parent / "pokemon_lexicon.json"
 
 # Known Kaona & Uppwind sub-applications for exact compound snapping
 KAONA_SUBAPPS = [
@@ -635,7 +639,7 @@ def replace_spoken_emojis(text: str) -> Tuple[str, List[str]]:
     out = SPOKEN_EMOJI_PREFIX_RE.sub(_sub_prefix, out)
     return out, matched
 
-# Common French words that must NEVER be fuzzy-replaced by a proper noun
+# Common French words that must NEVER be fuzzy-replaced by a Pokémon or proper noun
 COMMON_FRENCH_STOPWORDS: Set[str] = {
     "alors", "après", "assez", "attention", "aucun", "aucune", "audio", "aussi", "autre", "autres",
     "auto", "avant", "avec", "avoir", "beaucoup", "bien", "bon", "bonne", "boulot", "bouton",
@@ -761,13 +765,43 @@ def phonetic_fr_key(text: str) -> str:
 class PhoneticLexiconEngine:
     """
     Ultra-fast (< 1.5 ms) phonetic & contextual lexicon matcher covering:
+      - All 1,025 Pokémon (French + English) from `pokemon_lexicon.json`
       - Kaona & Uppwind app ecosystems (compound prefix snapping)
       - Live Screen `ax_context` (UI Automation words currently visible on the user's monitor)
       - French/English tech, music production, VST & internet slang
     """
 
     def __init__(self) -> None:
-        pass
+        self.pokemon_fr: List[str] = []
+        self.pokemon_en: List[str] = []
+        self.pokemon_phonetic_map: Dict[str, str] = {}
+        self.pokemon_lower_map: Dict[str, str] = {}
+        self._load_pokemon_lexicon()
+
+    def _load_pokemon_lexicon(self) -> None:
+        if not POKEMON_JSON_PATH.exists():
+            return
+        try:
+            data = json.loads(POKEMON_JSON_PATH.read_text(encoding="utf-8"))
+            for entry in data:
+                fr = (entry.get("fr") or "").strip()
+                en = (entry.get("en") or "").strip()
+                if fr:
+                    self.pokemon_fr.append(fr)
+                    self.pokemon_lower_map[fr.lower()] = fr
+                    if len(fr) >= 5 and fr.lower() not in COMMON_FRENCH_STOPWORDS:
+                        pk = phonetic_fr_key(fr)
+                        if len(pk) >= 4:
+                            self.pokemon_phonetic_map[pk] = fr
+                if en:
+                    self.pokemon_en.append(en)
+                    self.pokemon_lower_map[en.lower()] = en
+                    if len(en) >= 5 and en.lower() not in COMMON_FRENCH_STOPWORDS:
+                        pk_en = phonetic_fr_key(en)
+                        if len(pk_en) >= 4 and pk_en not in self.pokemon_phonetic_map:
+                            self.pokemon_phonetic_map[pk_en] = en
+        except Exception:
+            pass
 
     def fix_brand_compounds_and_context(
         self,
@@ -1071,8 +1105,11 @@ class PhoneticLexiconEngine:
         win_info: Optional[Dict[str, Any]] = None,
     ) -> Tuple[str, List[str]]:
         """
-        Scans `text` for slang and tech spellings (single words and 2-word / 3-word windows) and fixes them.
-        Returns the updated text and a list of phonetic hints for the LLM prompt (empty when none apply).
+        Scans `text` for:
+          1. Exact/near-exact Pokémon names (FR & EN) and Pokémon GO / Slang terms, fixing casing or close phonetic typos.
+          2. Multi-word phonetic approximations of Pokémon names or `ax_context` words (e.g. 'drap au feu' -> 'Dracaufeu',
+             'en fait nos vies' -> 'Amphinobi'), returning both updated text (for high-confidence matches) and a compact
+             list of `phonetic_hints` to inject into the LLM prompt (Dynamic Phonetic RAG).
         """
         if not text:
             return text, []
@@ -1084,23 +1121,72 @@ class PhoneticLexiconEngine:
         ax_list = ax_context or []
         haystack = f"{text} {win_info.get('window_title', '')} {' '.join(ax_list)}".lower()
 
-        # 1. Single words and 2-word / 3-word windows: slang and tech spellings
+        is_pokemon_context = any(
+            k in haystack
+            for k in (
+                "pokémon", "pokemon", "pogo", "pogosphere",
+                "pokéstop", "pokédex", "shiny", "hundo", "shundo", "raid", "arène",
+                "dresseur", "capturer", "évoluer", "dynamax", "gigamax",
+            )
+        )
+
+        # 1. Check single words & 2-word / 3-word windows for phonetic Pokémon or Slang matches
         tokens = re.findall(r"\b[A-Za-zÀ-ÿ0-9'-]+\b", out)
         n = len(tokens)
 
+        # Check 1-word exact or close Pokémon / Slang matches
         for tok in tokens:
             t_low = tok.lower()
-            if t_low in SLANG_AND_TECH_LEXICON:
-                canon_s = SLANG_AND_TECH_LEXICON[t_low]
-                if tok != canon_s and t_low not in ("worksheet",):
-                    out = re.sub(rf"\b{re.escape(tok)}\b", canon_s, out)
+            if t_low in COMMON_FRENCH_STOPWORDS or t_low in SLANG_AND_TECH_LEXICON or len(t_low) < 5:
+                if t_low in SLANG_AND_TECH_LEXICON:
+                    canon_s = SLANG_AND_TECH_LEXICON[t_low]
+                    if tok != canon_s and t_low not in ("worksheet",):
+                        out = re.sub(rf"\b{re.escape(tok)}\b", canon_s, out)
+                continue
 
+            # Exact Pokémon name (fix capitalization, e.g. 'dracaufeu' -> 'Dracaufeu', 'alakazam' -> 'Alakazam')
+            if t_low in self.pokemon_lower_map:
+                canon = self.pokemon_lower_map[t_low]
+                if tok != canon:
+                    out = re.sub(rf"\b{re.escape(tok)}\b", canon, out)
+                hints.append(f'"{tok}" = "{canon}" (Pokémon)')
+                continue
+
+            # Phonetic match on single unknown/low-confidence or capitalized word
+            t_pk = phonetic_fr_key(tok)
+            if len(t_pk) >= 4:
+                canon = self.pokemon_phonetic_map.get(t_pk)
+                if not canon and is_pokemon_context and (tok[0].isupper() or t_low in low_conf_set):
+                    close_pks = difflib.get_close_matches(t_pk, self.pokemon_phonetic_map.keys(), n=1, cutoff=0.86)
+                    if close_pks:
+                        canon = self.pokemon_phonetic_map[close_pks[0]]
+                if canon:
+                    sim = difflib.SequenceMatcher(None, t_low, canon.lower()).ratio()
+                    if (is_pokemon_context or (t_pk in self.pokemon_phonetic_map and sim >= 0.82)) and sim >= 0.76:
+                        out = re.sub(rf"\b{re.escape(tok)}\b", canon, out)
+                        hints.append(f'"{tok}" -> "{canon}" (Pokémon)')
+
+        # Check 2-gram and 3-gram phonetic collisions for Pokémon names (e.g. "drap au feu" -> "Dracaufeu")
         for span in (3, 2):
             for i in range(n - span + 1):
-                phrase = " ".join(tokens[i : i + span])
-                canon_slang = SLANG_AND_TECH_LEXICON.get(phrase.lower())
-                if canon_slang and canon_slang != phrase:
-                    out = re.sub(rf"\b{re.escape(phrase)}\b", canon_slang, out, flags=re.IGNORECASE)
+                chunk_tokens = tokens[i : i + span]
+                phrase = " ".join(chunk_tokens)
+                p_low = phrase.lower()
+                if p_low in SLANG_AND_TECH_LEXICON:
+                    canon_slang = SLANG_AND_TECH_LEXICON[p_low]
+                    if canon_slang != phrase:
+                        out = re.sub(rf"\b{re.escape(phrase)}\b", canon_slang, out, flags=re.IGNORECASE)
+                    continue
+
+                pk = phonetic_fr_key(phrase)
+                if len(pk) >= 6 and pk in self.pokemon_phonetic_map:
+                    canon_poke = self.pokemon_phonetic_map[pk]
+                    # Only auto-replace multi-word French into a Pokémon if in Pokémon context or contains a low-confidence word;
+                    # otherwise provide it as a phonetic hint to the LLM!
+                    has_low_conf = any(ct.lower() in low_conf_set for ct in chunk_tokens)
+                    if is_pokemon_context or has_low_conf:
+                        out = re.sub(rf"\b{re.escape(phrase)}\b", canon_poke, out, flags=re.IGNORECASE)
+                    hints.append(f'"{phrase}" (phonétique) -> "{canon_poke}" (Pokémon)')
 
         # Deduplicate hints while preserving order
         seen: Set[str] = set()

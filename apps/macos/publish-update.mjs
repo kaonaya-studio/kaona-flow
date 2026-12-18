@@ -8,7 +8,7 @@
 // The publication token (installer/publish-endpoint.mjs: KAONA_UPDATES_TOKEN_FLOW or its _FILE,
 // then the shared names) only ever travels on stdin or in a header: never as an argument, never
 // printed. --dry-run prints the address and stops.
-// The update manifest is signed (Ed25519).
+// Started from the same file as kaona-capture/scripts; since 2.4.3 Flow's also signs (Ed25519).
 
 import fs from "node:fs";
 import path from "node:path";

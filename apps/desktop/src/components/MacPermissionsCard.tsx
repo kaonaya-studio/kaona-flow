@@ -77,7 +77,7 @@ export default function MacPermissionsCard(p: Props) {
                 onClick={() => open(k)}
                 className={`px-3 py-1.5 rounded-xl text-xs cursor-pointer ${p.btnSecondary}`}
               >
-                Autoriser…
+                <span className="k-lab">Autoriser…</span>
               </button>
             ) : null}
           </div>

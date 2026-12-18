@@ -22,9 +22,9 @@
   <a href="#english">English</a>
 </p>
 
-| Rédiger une réponse | Un style par appli | Réglages |
-| --- | --- | --- |
-| ![Réponse à un e-mail dictée, avec le ton choisi](docs/screenshots/rediger-une-reponse.webp) | ![Ponctuation et ton adaptés à la fenêtre active](docs/screenshots/styles-par-appli.webp) | ![Langue, apparence et thèmes](docs/screenshots/parametres.webp) |
+| Un style par appli | Réglages |
+| --- | --- |
+| ![Ponctuation et ton adaptés à la fenêtre active](docs/screenshots/styles-par-appli.webp) | ![Langue, apparence et thèmes](docs/screenshots/parametres.webp) |
 
 <sub>Captures prises avec des données de démonstration.</sub>
 
@@ -36,7 +36,7 @@
 - **Nettoie ce que vous dites** : hésitations, répétitions et ponctuation corrigées, listes et sauts de ligne mis en forme.
 - **S'adapte à l'appli** : un ton pour le code, un autre pour la messagerie ou les e-mails, choisi selon la fenêtre active.
 - **Réécrit ou traduit une sélection** à la voix, et rédige une réponse à un e-mail dans le ton voulu.
-- **Transcrit réunions et fichiers** : plusieurs voix, résumé, sous-titres `.srt`, `.vtt` et `.ass`.
+- **Transcrit les réunions** : plusieurs voix, résumé, export `.srt`, `.md` et `.txt`.
 - **Clavier mobile** sur iOS et Android, avec une bulle de dictée flottante sur Android.
 - **Presse-papiers universel** : envoyez un texte ou un fichier d'un appareil à l'autre sur le réseau local, ou par un lien.
 - **Local d'abord** : la transcription tourne sur votre machine ; un mode strict coupe tout accès au réseau. Le compte Kaona ID est facultatif.
@@ -90,7 +90,7 @@ Le nom et le logo « Kaona » ne sont pas couverts par cette licence. Code d'aut
 - Fillers, repeats and punctuation are fixed; lists and line breaks are formatted.
 - A different tone per app (code, chat, e-mail), picked from the active window.
 - Rewrite or translate a selection by voice, or draft a reply to an e-mail.
-- Meeting and file transcription with several speakers, summaries and `.srt` / `.vtt` / `.ass` subtitles.
+- Meeting transcription with several speakers, summaries and `.srt` / `.md` / `.txt` export.
 - Mobile keyboards for iOS and Android, and a universal clipboard across your devices.
 - Local first: transcription runs on your machine, and a strict mode cuts all network access.
 

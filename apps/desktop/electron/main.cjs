@@ -168,7 +168,7 @@ function engineUvEnv() {
 }
 // Microsoft Store (MSIX) build: the Store installs updates, the package is read-only and
 // Windows owns start-up. The engine gets KAONA_WINDOWS_STORE=1.
-// KAONA_TEST_WINDOWS_STORE=1 shows the Store behaviour from a normal build (tests, Windows Sandbox).
+// KAONA_TEST_WINDOWS_STORE=1 shows the Store behaviour from a normal build (tests, test machines).
 const IS_WINDOWS_STORE =
   process.platform === "win32" &&
   (Boolean(process.windowsStore) || process.env.KAONA_TEST_WINDOWS_STORE === "1");
@@ -404,7 +404,6 @@ function prepareLinuxEngine() {
 
 let pillWindow = null;
 let visionWindow = null;
-let replyWindow = null;
 let dashboardWindow = null;
 let clipboardHub = null;
 let tray = null;
@@ -1014,6 +1013,14 @@ function createVisionWindow() {
   visionWindow.loadURL(getAppUrl("vision"));
 }
 
+// Windows draws no rounded corner on Windows 10 and removes the native resize frame of a transparent
+// window. The dashboard is therefore transparent there, its page draws the rounded shape, and the
+// page carries its own resize handles (dashboard-resize-*).
+const ROUND_WINDOW = process.platform === "win32";
+// Windows 11 22H2 (build 22621 and later) can blur the desktop behind a window (backgroundMaterial).
+const WIN_HAS_BLUR_MATERIAL =
+  process.platform === "win32" && Number(String(require("os").release()).split(".")[2]) >= 22621;
+
 function createDashboardWindow() {
   const isSilentStart =
     (process.argv.includes("--silent") ||
@@ -1027,7 +1034,9 @@ function createDashboardWindow() {
     minHeight: 680,
     center: true,
     frame: false,
-    backgroundColor: "#0c0c0e",
+    ...(ROUND_WINDOW
+      ? { transparent: true, backgroundColor: "#00000000", hasShadow: false }
+      : { backgroundColor: "#0c0c0e" }),
     title: "Kaona Flow",
     icon: path.join(__dirname, process.platform === "win32" ? "icon.ico" : "icon.png"),
     show: !isSilentStart,
@@ -1058,6 +1067,15 @@ function createDashboardWindow() {
     } catch (e) {}
   }
 
+  // The page squares its corners while the window is maximized.
+  const sendMaximized = () => {
+    if (dashboardWindow && !dashboardWindow.isDestroyed()) {
+      dashboardWindow.webContents.send("dashboard-maximized", dashboardWindow.isMaximized());
+    }
+  };
+  dashboardWindow.on("maximize", sendMaximized);
+  dashboardWindow.on("unmaximize", sendMaximized);
+
   dashboardWindow.loadURL(getAppUrl("dashboard"));
 
   dashboardWindow.webContents.on("did-finish-load", () => {
@@ -1082,124 +1100,94 @@ function createDashboardWindow() {
 
 const TRAY_I18N = {
   en: {
-    tooltip: "Kaona Flow — AI Voice Dictation & Studio",
+    tooltip: "Kaona Flow",
     openDashboard: "Open Kaona Flow",
-    writeReply: "Write a Reply",
     togglePill: "Show / Hide Floating Pill",
     quit: "Quit Kaona Flow",
-    replyWindowTitle: "Write a Reply — Kaona Flow",
   },
   fr: {
-    tooltip: "Kaona Flow — Dictée & Studio Vocal IA",
+    tooltip: "Kaona Flow",
     openDashboard: "Ouvrir Kaona Flow",
-    writeReply: "Rédiger une réponse",
     togglePill: "Afficher / Masquer la Pilule flottante",
     quit: "Quitter Kaona Flow",
-    replyWindowTitle: "Rédiger une réponse — Kaona Flow",
   },
   es: {
-    tooltip: "Kaona Flow — Dictado y Estudio de Voz IA",
+    tooltip: "Kaona Flow",
     openDashboard: "Abrir Kaona Flow",
-    writeReply: "Redactar una respuesta",
     togglePill: "Mostrar / Ocultar píldora flotante",
     quit: "Salir de Kaona Flow",
-    replyWindowTitle: "Redactar una respuesta — Kaona Flow",
   },
   de: {
-    tooltip: "Kaona Flow — KI-Sprachdiktat & Studio",
+    tooltip: "Kaona Flow",
     openDashboard: "Kaona Flow öffnen",
-    writeReply: "Antwort verfassen",
     togglePill: "Schwebende Pille ein-/ausblenden",
     quit: "Kaona Flow beenden",
-    replyWindowTitle: "Antwort verfassen — Kaona Flow",
   },
   it: {
-    tooltip: "Kaona Flow — Dettatura e Studio Vocale IA",
+    tooltip: "Kaona Flow",
     openDashboard: "Apri Kaona Flow",
-    writeReply: "Scrivi una risposta",
     togglePill: "Mostra / Nascondi pillola mobile",
     quit: "Esci da Kaona Flow",
-    replyWindowTitle: "Scrivi una risposta — Kaona Flow",
   },
   pt: {
-    tooltip: "Kaona Flow — Ditado e Estúdio de Voz IA",
+    tooltip: "Kaona Flow",
     openDashboard: "Abrir Kaona Flow",
-    writeReply: "Redigir uma resposta",
     togglePill: "Mostrar / Ocultar pílula flutuante",
     quit: "Sair do Kaona Flow",
-    replyWindowTitle: "Redigir uma resposta — Kaona Flow",
   },
   nl: {
-    tooltip: "Kaona Flow — AI-spraakdictaat & Studio",
+    tooltip: "Kaona Flow",
     openDashboard: "Kaona Flow openen",
-    writeReply: "Antwoord schrijven",
     togglePill: "Zwevende pil tonen / verbergen",
     quit: "Kaona Flow afsluiten",
-    replyWindowTitle: "Antwoord schrijven — Kaona Flow",
   },
   pl: {
-    tooltip: "Kaona Flow — Dyktowanie głosowe AI",
+    tooltip: "Kaona Flow",
     openDashboard: "Otwórz Kaona Flow",
-    writeReply: "Napisz odpowiedź",
     togglePill: "Pokaż / Ukryj pływającą kapsułę",
     quit: "Zakończ Kaona Flow",
-    replyWindowTitle: "Napisz odpowiedź — Kaona Flow",
   },
   tr: {
-    tooltip: "Kaona Flow — Yapay Zekâ Sesli Dikte",
+    tooltip: "Kaona Flow",
     openDashboard: "Kaona Flow'i Aç",
-    writeReply: "Yanıt Yaz",
     togglePill: "Yüzen Kapsülü Göster / Gizle",
     quit: "Kaona Flow'ten Çık",
-    replyWindowTitle: "Yanıt Yaz — Kaona Flow",
   },
   ru: {
-    tooltip: "Kaona Flow — ИИ голосовой ввод и студия",
+    tooltip: "Kaona Flow",
     openDashboard: "Открыть Kaona Flow",
-    writeReply: "Написать ответ",
     togglePill: "Показать / Скрыть плавающую капсулу",
     quit: "Выйти из Kaona Flow",
-    replyWindowTitle: "Написать ответ — Kaona Flow",
   },
   ja: {
-    tooltip: "Kaona Flow — AI音声入力 & ボイススタジオ",
+    tooltip: "Kaona Flow",
     openDashboard: "Kaona Flow を開く",
-    writeReply: "返信を作成",
     togglePill: "フローティングピルを表示 / 非表示",
     quit: "Kaona Flow を終了",
-    replyWindowTitle: "返信を作成 — Kaona Flow",
   },
   zh: {
-    tooltip: "Kaona Flow — AI 语音听写与语音工作室",
+    tooltip: "Kaona Flow",
     openDashboard: "打开 Kaona Flow",
-    writeReply: "撰写回复",
     togglePill: "显示 / 隐藏悬浮胶囊",
     quit: "退出 Kaona Flow",
-    replyWindowTitle: "撰写回复 — Kaona Flow",
   },
   ko: {
-    tooltip: "Kaona Flow — AI 음성 받아쓰기 & 스튜디오",
+    tooltip: "Kaona Flow",
     openDashboard: "Kaona Flow 열기",
-    writeReply: "답장 작성",
     togglePill: "플로팅 캡슐 표시 / 숨기기",
     quit: "Kaona Flow 종료",
-    replyWindowTitle: "답장 작성 — Kaona Flow",
   },
   ar: {
-    tooltip: "Kaona Flow — الإملاء الصوتي بالذكاء الاصطناعي",
+    tooltip: "Kaona Flow",
     openDashboard: "فتح Kaona Flow",
-    writeReply: "كتابة رد",
     togglePill: "إظهار / إخفاء الكبسولة العائمة",
     quit: "إنهاء Kaona Flow",
-    replyWindowTitle: "كتابة رد — Kaona Flow",
   },
   sv: {
-    tooltip: "Kaona Flow — AI-röstinmatning & Studio",
+    tooltip: "Kaona Flow",
     openDashboard: "Öppna Kaona Flow",
-    writeReply: "Skriv ett svar",
     togglePill: "Visa / Dölj flytande kapsel",
     quit: "Avsluta Kaona Flow",
-    replyWindowTitle: "Skriv ett svar — Kaona Flow",
   },
 };
 
@@ -1338,12 +1326,6 @@ function rebuildTrayMenu(langCode) {
       },
     },
     {
-      label: strings.writeReply,
-      click: () => {
-        openReplyPopupWindow();
-      },
-    },
-    {
       label: dictMenuLabel,
       submenu: TRAY_DICTATION_LANGS.map((opt) => ({
         label: opt.label,
@@ -1395,10 +1377,6 @@ ipcMain.on("set-ui-language", (_event, lang) => {
   const code = typeof lang === "string" && TRAY_I18N[lang] ? lang : detectHostSystemLanguage();
   activeUiLanguage = code;
   rebuildTrayMenu(activeUiLanguage);
-  if (replyWindow && !replyWindow.isDestroyed()) {
-    const strings = TRAY_I18N[activeUiLanguage] || TRAY_I18N.en;
-    replyWindow.setTitle(strings.replyWindowTitle);
-  }
 });
 
 ipcMain.on("set-dictation-language", (_event, lang) => {
@@ -1571,89 +1549,6 @@ ipcMain.on("pill-set-capture-protection", (_event, hide) => {
   }
 });
 
-function openReplyPopupWindow(data) {
-  let targetDisplay = screen.getPrimaryDisplay();
-  try {
-    const cursorPt = screen.getCursorScreenPoint();
-    if (cursorPt) {
-      targetDisplay = screen.getDisplayNearestPoint(cursorPt) || targetDisplay;
-    }
-  } catch (e) {}
-  const wa = targetDisplay.workArea;
-  const winW = 620;
-  const winH = 550;
-  const initX = Math.round(wa.x + (wa.width - winW) / 2);
-  const initY = Math.round(wa.y + (wa.height - winH) / 2);
-
-  if (!replyWindow || replyWindow.isDestroyed()) {
-    replyWindow = new BrowserWindow({
-      width: winW,
-      height: winH,
-      minWidth: 460,
-      minHeight: 400,
-      x: initX,
-      y: initY,
-      frame: false,
-      transparent: false,
-      backgroundColor: "#0e1017",
-      resizable: true,
-      movable: true,
-      minimizable: true,
-      maximizable: false,
-      closable: true,
-      alwaysOnTop: true,
-      skipTaskbar: false,
-      title: (TRAY_I18N[activeUiLanguage] || TRAY_I18N.en).replyWindowTitle,
-      icon: path.join(__dirname, process.platform === "win32" ? "icon.ico" : "icon.png"),
-      show: false,
-      webPreferences: appWebPreferences(),
-    });
-
-    if (IS_MAC) {
-      try {
-        replyWindow.setWindowButtonVisibility(false);
-      } catch (e) {}
-    }
-    replyWindow.loadURL(getAppUrl("reply"));
-
-    replyWindow.webContents.on("did-finish-load", () => {
-      if (replyWindow && !replyWindow.isDestroyed()) {
-        if (data) {
-          replyWindow.webContents.send("reply-popup-data", data);
-        }
-        replyWindow.show();
-        replyWindow.focus();
-      }
-    });
-
-    replyWindow.on("closed", () => {
-      replyWindow = null;
-    });
-  } else {
-    if (data) {
-      replyWindow.webContents.send("reply-popup-data", data);
-    }
-    if (!replyWindow.isVisible()) {
-      replyWindow.setPosition(initX, initY);
-    }
-    if (replyWindow.isMinimized()) {
-      replyWindow.restore();
-    }
-    replyWindow.show();
-    replyWindow.focus();
-  }
-}
-
-ipcMain.on("open-reply-window", (_event, data) => {
-  openReplyPopupWindow(data);
-});
-
-ipcMain.on("close-reply-window", () => {
-  if (replyWindow && !replyWindow.isDestroyed()) {
-    replyWindow.hide();
-  }
-});
-
 ipcMain.on("pill-move-by", (_event, { dx, dy, fromEngine, x, y, reset, anchor }) => {
   if (pillWindow && !pillWindow.isDestroyed()) {
     if (typeof anchor === "string" && anchor) {
@@ -1719,8 +1614,59 @@ ipcMain.on("dashboard-maximize", () => {
   }
 });
 
+// Resize by the page's own handles: begin keeps the bounds and the pointer position, move applies
+// the pointer's travel to the edges being dragged.
+let dashboardResize = null;
+ipcMain.on("dashboard-resize-begin", (event, edge, screenX, screenY) => {
+  if (!dashboardWindow || dashboardWindow.isDestroyed() || event.sender !== dashboardWindow.webContents) return;
+  if (dashboardWindow.isMaximized() || typeof edge !== "string" || !/^(n|s|e|w|ne|nw|se|sw)$/.test(edge)) return;
+  dashboardResize = { edge, x: Number(screenX) || 0, y: Number(screenY) || 0, bounds: dashboardWindow.getBounds() };
+});
+ipcMain.on("dashboard-resize-move", (event, screenX, screenY) => {
+  if (!dashboardResize || !dashboardWindow || dashboardWindow.isDestroyed()) return;
+  if (event.sender !== dashboardWindow.webContents) return;
+  const { edge, bounds: b } = dashboardResize;
+  const dx = (Number(screenX) || 0) - dashboardResize.x;
+  const dy = (Number(screenY) || 0) - dashboardResize.y;
+  const [minW, minH] = dashboardWindow.getMinimumSize();
+  let { x, y, width, height } = b;
+  if (edge.includes("e")) width = Math.max(minW, b.width + dx);
+  if (edge.includes("s")) height = Math.max(minH, b.height + dy);
+  if (edge.includes("w")) {
+    width = Math.max(minW, b.width - dx);
+    x = b.x + (b.width - width);
+  }
+  if (edge.includes("n")) {
+    height = Math.max(minH, b.height - dy);
+    y = b.y + (b.height - height);
+  }
+  dashboardWindow.setBounds({ x, y, width, height });
+});
+ipcMain.on("dashboard-resize-end", () => {
+  dashboardResize = null;
+});
+
 ipcMain.on("dashboard-close", () => {
   closeDashboard();
+});
+
+// Global shortcuts added to an action of the app (electron/app-shortcuts.cjs).
+const appShortcuts = require("./app-shortcuts.cjs");
+const customShortcuts = appShortcuts.createAppShortcuts({
+  globalShortcut: require("electron").globalShortcut,
+  onFire: (id) => {
+    if (!dashboardWindow || dashboardWindow.isDestroyed()) return;
+    bringDashboardToFront();
+    dashboardWindow.webContents.send("kaona-flow:app-shortcut", id);
+  },
+});
+ipcMain.handle("kaona-flow:app-shortcuts-sync", (event, list) => {
+  if (!dashboardWindow || dashboardWindow.isDestroyed() || event.sender !== dashboardWindow.webContents) return [];
+  return customShortcuts.sync(list);
+});
+ipcMain.handle("kaona-flow:wispr-flow-running", (event) => {
+  if (!dashboardWindow || dashboardWindow.isDestroyed() || event.sender !== dashboardWindow.webContents) return false;
+  return appShortcuts.isWisprFlowRunning(process.platform);
 });
 
 // Settings > Startup & System Tray. trayAvailable: without it the Dock / taskbar option does nothing.
@@ -1868,9 +1814,17 @@ function watchInstallerQuitRequest() {
     isQuitting = true;
     app.quit();
   };
+  // A folder that cannot be watched (unreadable, a file system without change events) raises an
+  // "error" event on the watcher, not an exception: without a listener it ends the process.
+  // The watcher is then dropped and the slow check below carries on alone.
   try {
-    fs.watch(dir, { persistent: false }, (_ev, name) => {
+    const watcher = fs.watch(dir, { persistent: false }, (_ev, name) => {
       if (!name || String(name) === "quit-request") check();
+    });
+    watcher.on("error", () => {
+      try {
+        watcher.close();
+      } catch (_) {}
     });
   } catch (_) {}
   // fs.watch can miss events on some file systems: a slow check as well.
@@ -1954,7 +1908,7 @@ app.whenReady().then(async () => {
         if (!res.ok) throw new Error(`settings unavailable (${res.status})`);
         return res.json();
       },
-      // The relay's token, which the engine asks kaona-api for with its Kaona ID session.
+      // The relay's token, which the engine asks kaona-api for with its Kaona ID session (lot G2).
       // 10 s at most (the engine gives kaona-api 8 s): a share waits for it before the local link.
       requestEngineRelayToken: () =>
         fetch(`http://127.0.0.1:${ENGINE_PORT}/api/kaona-id/relay-token`, {
@@ -2022,7 +1976,10 @@ app.whenReady().then(async () => {
 app.on("before-quit", () => {
   isQuitting = true;
   try {
-    if (clipboardHub) clipboardHub.stop();
+    customShortcuts.clear();
+  } catch (e) {}
+  try {
+    if (clipboardHub) clipboardHub.shutdown().catch(() => {});
   } catch (e) {}
   // The pill and the Vision overlay are `closable: false`: on macOS that cancels the whole
   // quit (the engine already stopped, the app left alive without it). Destroy them first.

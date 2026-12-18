@@ -197,7 +197,7 @@ export default function KaonaIdCard(p: Props) {
           </div>
         </div>
         {status?.paused_strict_local && (
-          <span className="px-2.5 py-1 rounded-full text-[10.5px] font-semibold bg-amber-500/15 border border-amber-400/35 text-amber-200 inline-flex items-center gap-1.5">
+          <span className="k-state k-state--warn">
             <PauseCircle className="w-3 h-3" />
             {t("kaonaId.pausedStrict")}
           </span>
@@ -217,14 +217,14 @@ export default function KaonaIdCard(p: Props) {
                 disabled={busy}
                 className={`px-3 py-1.5 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer ${p.btnSecondary}`}
               >
-                <RefreshCw className={`w-3.5 h-3.5 ${busy ? "animate-spin" : ""}`} /> {t("kaonaId.sync")}
+                <RefreshCw className={`w-3.5 h-3.5 ${busy ? "animate-spin" : ""}`} /> <span className="k-lab">{t("kaonaId.sync")}</span>
               </button>
               <button
                 onClick={logout}
                 disabled={busy}
                 className={`px-3 py-1.5 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer ${p.btnSecondary}`}
               >
-                <LogOut className="w-3.5 h-3.5" /> {t("kaonaId.logout")}
+                <LogOut className="w-3.5 h-3.5" /> <span className="k-lab">{t("kaonaId.logout")}</span>
               </button>
             </div>
           </div>
@@ -259,7 +259,7 @@ export default function KaonaIdCard(p: Props) {
                   className={`flex items-center justify-between p-2.5 rounded-xl border text-left text-xs transition cursor-pointer ${
                     opt.active
                       ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
-                      : "bg-black/20 border-white/5 text-neutral-400 hover:border-white/10"
+                      : "bg-white/20 border-white/5 text-neutral-400 hover:border-white/10"
                   }`}
                 >
                   <span className="truncate pr-2">{opt.label}</span>
@@ -338,14 +338,14 @@ export default function KaonaIdCard(p: Props) {
                   disabled={!browser}
                   className={`px-3 py-1.5 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer ${p.btnSecondary}`}
                 >
-                  <ExternalLink className="w-3.5 h-3.5" /> {t("kaonaId.browser.reopen")}
+                  <ExternalLink className="w-3.5 h-3.5" /> <span className="k-lab">{t("kaonaId.browser.reopen")}</span>
                 </button>
                 <button
                   type="button"
                   onClick={cancelBrowser}
                   className={`px-3 py-1.5 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer ${p.btnSecondary}`}
                 >
-                  <X className="w-3.5 h-3.5" /> {t("kaonaId.browser.cancel")}
+                  <X className="w-3.5 h-3.5" /> <span className="k-lab">{t("kaonaId.browser.cancel")}</span>
                 </button>
               </div>
             </div>
@@ -358,7 +358,7 @@ export default function KaonaIdCard(p: Props) {
                 className={`px-4 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2 cursor-pointer ${p.btnPrimary}`}
               >
                 {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Globe className="w-4 h-4" />}
-                {t("kaonaId.browser.button")}
+                <span className="k-lab">{t("kaonaId.browser.button")}</span>
               </button>
               <p className={`text-[11px] ${p.textMuted}`}>{t("kaonaId.browser.hint")}</p>
               {browserError ? (
@@ -386,7 +386,7 @@ export default function KaonaIdCard(p: Props) {
             disabled={busy || !email}
             className={`px-3.5 py-2 rounded-xl text-xs font-medium cursor-pointer ${p.btnPrimary}`}
           >
-            {t("kaonaId.sendCode")}
+            <span className="k-lab">{t("kaonaId.sendCode")}</span>
           </button>
         </div>
       ) : (
@@ -408,13 +408,13 @@ export default function KaonaIdCard(p: Props) {
               disabled={busy || code.length !== 6}
               className={`px-3.5 py-2 rounded-xl text-xs font-medium cursor-pointer ${p.btnPrimary}`}
             >
-              {t("kaonaId.verify")}
+              <span className="k-lab">{t("kaonaId.verify")}</span>
             </button>
             <button
               onClick={() => setStep("email")}
               className={`px-3 py-2 rounded-xl text-xs cursor-pointer ${p.btnSecondary}`}
             >
-              {t("kaonaId.changeEmail")}
+              <span className="k-lab">{t("kaonaId.changeEmail")}</span>
             </button>
           </div>
         </div>

@@ -1,9 +1,12 @@
-"""kaona-api may answer another platform's build when the asked one has none (the check falls back).
-The engine updater (Windows, Linux) must then offer nothing, like mac-updater.cjs.
+"""kaona-api answers another platform's build when the asked one has none (the check falls back).
+The engine updater (Windows, Linux) must then offer nothing, like mac-updater.cjs: on Linux a
+Windows .exe used to be saved as a .deb and handed to `pkexec dpkg -i`.
 """
 import asyncio
 import os
 import unittest
+
+from engine.tests import _services
 from unittest import mock
 
 from engine import updater
@@ -50,7 +53,7 @@ def _api(platforms):
     data = {
         "updateAvailable": True,
         "latestVersion": "9.9.9",
-        "url": "https://kaona-api.lucasmoreau.fr/v1/updates/speech/files/Kaona-Flow-Setup-9.9.9.exe",
+        "url": "https://api.example.com/v1/updates/speech/files/Kaona-Flow-Setup-9.9.9.exe",
         "signature": f"sha256:{SHA}",
         "notes": "",
     }
@@ -92,7 +95,7 @@ class UpdatePlatformTests(unittest.TestCase):
         self.assertTrue(res["update_available"])
 
 
-DEB_URL = "https://kaona-api.lucasmoreau.fr/v1/updates/speech/files/Kaona-Flow-9.9.9-linux-x86_64.deb"
+DEB_URL = "https://api.example.com/v1/updates/speech/files/Kaona-Flow-9.9.9-linux-x86_64.deb"
 
 
 class FallbackManifestPlatformTests(unittest.TestCase):
@@ -137,6 +140,15 @@ class FallbackManifestPlatformTests(unittest.TestCase):
         data = {"version": "9.9.9", "platforms": {"linux-x86_64": {"url": DEB_URL, "sha256": SHA}}}
         self.assertFalse(self.fallback(data, machine="aarch64")["update_available"])
         self.assertTrue(self.fallback(data, machine="x86_64")["update_available"])
+
+
+
+def setUpModule():
+    _services.start()
+
+
+def tearDownModule():
+    _services.stop()
 
 
 if __name__ == "__main__":

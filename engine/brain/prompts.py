@@ -1560,7 +1560,7 @@ def apply_deterministic_rules(
       3. Resolves spoken self-corrections / backtracking & common stutters ('de du', 'tu peux tu peux')
       4. Formats spoken keyboard shortcuts ('contrôle shift n' -> 'Ctrl+Shift+N')
       5. Applies forced Dictionary replacements + Phonetic Lexicon Engine (Kaona/Uppwind compounds,
-         live screen `ax_context`, and Franglais/Slang)
+         1,025 Pokémon FR/EN names, live screen `ax_context`, and Franglais/Slang)
       6. Breathes long run-on sentences and applies question/intonation punctuation.
     Returns (cleaned_text, matched_dictionary_words).
     """
@@ -2085,52 +2085,6 @@ def build_prompt_architect_fallback(
     return ("\n".join(out_lines) + basket_md).strip()
 
 
-PROMPT_ARCHITECT_VOICE_TRIGGER_RE = re.compile(
-    r"^\s*(?:en\s+)?(?:mode\s+prompt\s+architecte?|mode\s+architecte|prompt\s+architecte?|restructure\s+en\s+prompt)"
-    r"(?:\s+(?P<style>bug\s*fix|debug|feature|nouvelle\s+fonctionnalit[ée]|refactoring|checklist|concis|structur[ée]))?"
-    r"\s*[,:\-–]?\s*",
-    flags=re.IGNORECASE,
-)
-
-
-def detect_prompt_architect_voice_trigger(
-    text: str,
-    voice_commands_config: Optional[Dict[str, bool]] = None,
-) -> Tuple[bool, str, Optional[str]]:
-    """
-    Checks if a dictation starts with a spoken Prompt Architect trigger such as:
-      - "Mode Architecte : ..."
-      - "Prompt Architect bug fix : ..."
-      - "Mode Architecte checklist : ..."
-    Returns `(triggered, stripped_text, style_override)`.
-    """
-    if not text or not is_voice_command_enabled("cmd_mode_architect", voice_commands_config):
-        return False, text or "", None
-    m = PROMPT_ARCHITECT_VOICE_TRIGGER_RE.match(text)
-    if not m:
-        return False, text, None
-    rest = text[m.end():].strip()
-    if not rest:
-        return False, text, None
-    raw_style = (m.group("style") or "").lower().strip()
-    style_map = {
-        "bug fix": "bug_fix",
-        "bugfix": "bug_fix",
-        "debug": "bug_fix",
-        "feature": "feature_spec",
-        "nouvelle fonctionnalité": "feature_spec",
-        "nouvelle fonctionnalite": "feature_spec",
-        "refactoring": "refactoring",
-        "checklist": "checklist",
-        "concis": "concise",
-        "structuré": "structured",
-        "structure": "structured",
-    }
-    if rest[0].islower():
-        rest = rest[0].upper() + rest[1:]
-    return True, rest, style_map.get(raw_style)
-
-
 VOICE_TRANSLATION_TRIGGER_RE = re.compile(
     r"^\s*(?:traduis(?:\s+ça|\s+ceci)?\s+en|en\s+langue|translate\s+(?:this\s+)?(?:to|in)|in|en)\s+"
     r"(?P<lang>anglais|english|français|francais|french|espagnol|spanish|allemand|german|italien|italian|portugais|portuguese|japonais|japanese)"
@@ -2445,23 +2399,13 @@ VOICE_COMMANDS_CATALOG: List[Dict[str, Any]] = [
     },
     # --- Catégorie 3 : Modes IA, Vision-Aware & Traduction ---
     {
-        "id": "cmd_mode_architect",
-        "category": "ai_modes",
-        "category_label": "Modes IA, Vision-Aware & Traduction",
-        "title": "Mode Prompt Architect à la voix",
-        "triggers": ["« Mode Architecte : … »", "« Prompt Architect : … »", "« Mode Architecte bug fix : … »", "« Mode Architecte checklist : … »"],
-        "example_in": "Mode Architecte bug fix : le bouton dans Dashboard.tsx ne rafraîchit pas l'état",
-        "example_out": "### Symptôme & Bug observé\n...\n### Correctif & Comportement attendu\n- ...",
-        "default_enabled": True,
-    },
-    {
         "id": "cmd_mode_vision_aware",
         "category": "ai_modes",
         "category_label": "Modes IA, Vision-Aware & Traduction",
         "title": "Mode Vision-Aware à la voix (Analyse du rectangle sélectionné)",
         "triggers": ["« Vision Aware : … »", "« Sur cette zone : … »", "« Regarde ce rectangle : … »"],
         "example_in": "Vision Aware : corrige l'alignement du composant sélectionné dans ce rectangle",
-        "example_out": "Prompt Architect généré avec l'analyse visuelle + OCR du rectangle sélectionné",
+        "example_out": "Prompt structuré généré avec l'analyse visuelle + OCR du rectangle sélectionné",
         "default_enabled": True,
     },
     {
@@ -2562,7 +2506,7 @@ VOICE_COMMANDS_CATALOG: List[Dict[str, Any]] = [
         "title": "Ajouter au Panier de Contexte Multi-Blocs (Alt+Shift+!)",
         "triggers": ["« Ajoute au panier »", "« Ajoute au contexte »", "« Mets dans le panier »"],
         "example_in": "Ajoute au panier : ce bloc de code dans Dashboard.tsx",
-        "example_out": "Ajoute la sélection actuelle (ou la note) au Panier de Contexte pour Prompt Architect",
+        "example_out": "Ajoute la sélection actuelle (ou la note) au Panier de Contexte",
         "default_enabled": True,
     },
     {
@@ -3091,283 +3035,12 @@ def build_selection_question_fallback(selected_text: str, question: str) -> str:
         err_msg = err_match.group(2).strip()
         return (
             f"⚡ **Diagnostic rapide ({err_type})** : `{err_msg or err_type}`\n"
-            f"- **Sélection analysée** : {len(lines)} ligne(s), {word_count} mots.\n"
-            f"- **Action suggérée** : Clique sur **« ⚡ Ouvrir dans Prompt Architect »** ci-dessous pour générer un prompt de correctif chirurgical prêt à coller dans Antigravity / Claude Code."
+            f"- **Sélection analysée** : {len(lines)} ligne(s), {word_count} mots.\n"
         )
 
     return (
         f"💡 **Analyse de la sélection** ({len(lines)} ligne(s), {word_count} mots, {char_count} caractères) :\n"
         f"- **Question posée** : « {q} »\n"
         f"- **Extrait** : `{src[:140]}{'…' if len(src) > 140 else ''}`\n"
-        f"- *Astuce : clique sur **⚡ Ouvrir dans Prompt Architect** pour transformer cette sélection et ta question en prompt IDE complet.*"
     )
-
-
-def parse_email_metadata(raw_email: str, win_info: Optional[Dict[str, Any]] = None) -> Dict[str, str]:
-    """
-    Extracts sender name, sender email, subject line, mail client name, and language ('fr' or 'en')
-    from a selected email body and/or active window title (Gmail, Outlook, ProtonMail, Thunderbird, Spark, etc.).
-    """
-    text = (raw_email or "").strip()
-    w_info = win_info or {}
-    win_title = (w_info.get("window_title") or "").strip()
-    app_name = (w_info.get("app_name") or "Messagerie").strip()
-
-    sender_name = ""
-    sender_email = ""
-    subject = ""
-
-    # 1. Try explicit headers in the selected text ("De : ...", "From: ...", "Objet : ...", "Subject: ...")
-    m_from = re.search(
-        r"(?:^|\n)\s*(?:De|From|Expéditeur)\s*:\s*([^\n<]{2,60}?)(?:\s*<([^>\n]+@[^>\n]+)>)?\s*(?:\n|$)",
-        text,
-        flags=re.IGNORECASE,
-    )
-    if m_from:
-        sender_name = m_from.group(1).strip(" \"'")
-        if m_from.group(2):
-            sender_email = m_from.group(2).strip()
-
-    if not sender_email:
-        m_addr = re.search(r"([a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+)", text[:600])
-        if m_addr:
-            sender_email = m_addr.group(1)
-
-    m_subj = re.search(
-        r"(?:^|\n)\s*(?:Objet|Subject|Sujet)\s*:\s*([^\n]{2,120})",
-        text,
-        flags=re.IGNORECASE,
-    )
-    if m_subj:
-        subject = m_subj.group(1).strip()
-
-    # 2. Try extracting sender name from closing signature of the received email ("Cordialement,\nJean Dupont")
-    if not sender_name:
-        m_sig = re.search(
-            r"(?:Cordialement|Bien\s+à\s+vous|Bien\s+cordialement|Merci(?:\s+d'avance)?|Best\s+regards|Kind\s+regards|Thanks|Cheers|À\s+bientôt)\s*,?\s*\n+\s*([A-ZÀ-Ý][a-zà-ÿ]+(?:\s+[A-ZÀ-Ý][a-zà-ÿ]+){0,2})",
-            text,
-            flags=re.IGNORECASE,
-        )
-        if m_sig:
-            cand = m_sig.group(1).strip()
-            if cand:
-                sender_name = cand
-
-    # 3. Try extracting subject from Gmail / Outlook / Thunderbird window title
-    if not subject and win_title:
-        clean_t = re.sub(
-            r"\s*[-–—|]\s*(?:Gmail|Outlook|Courrier|Mail|Thunderbird|Proton\s*Mail|Spark|Google\s*Chrome|Brave|Mozilla\s*Firefox|Microsoft\s*Edge).*$",
-            "",
-            win_title,
-            flags=re.IGNORECASE,
-        ).strip()
-        clean_t = re.sub(r"\s*[-–—]\s*[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+.*$", "", clean_t).strip()
-        if clean_t and len(clean_t) >= 3 and clean_t.lower() not in ("kaona speech", "nouvel onglet", "inbox", "boîte de réception"):
-            subject = clean_t[:110]
-
-    lang = detect_segment_language(text) if text else "fr"
-    return {
-        "sender_name": sender_name,
-        "sender_email": sender_email,
-        "subject": subject,
-        "mail_app": app_name,
-        "window_title": win_title,
-        "detected_lang": lang,
-    }
-
-
-def build_email_reply_prompts(
-    email_text: str,
-    user_instructions: str = "",
-    tone: str = "professional",
-    reply_intent: str = "auto",
-    sender_name: str = "",
-    subject: str = "",
-    dictionary_items: Optional[List[Dict[str, Any]]] = None,
-    win_info: Optional[Dict[str, Any]] = None,
-) -> Tuple[str, str]:
-    """
-    Builds System + User prompts for the Smart Email Reply tool (`Alt+M` / Sidebar Email Studio).
-    """
-    meta = parse_email_metadata(email_text, win_info)
-    eff_sender = sender_name or meta["sender_name"] or "l'expéditeur"
-    eff_subject = subject or meta["subject"] or ""
-    lang = meta["detected_lang"]
-
-    tone_desc = {
-        "professional": "Professionnel, courtois, clair et fluide",
-        "friendly": "Cordial, chaleureux, naturel et accessible",
-        "concise": "Concis, direct et efficace (va droit à l'essentiel en quelques phrases)",
-        "formal": "Formel, soigné et institutionnel (vouvoiement irréprochable)",
-        "english": "En anglais professionnel et idiomatique (Professional & natural English)",
-    }.get(tone, "Professionnel, courtois et naturel")
-
-    intent_desc = {
-        "auto": "Réponds de manière pertinente à tous les points ou questions de l'e-mail reçu.",
-        "accept": "Accepte / confirme positivement la proposition ou demande contenue dans l'e-mail.",
-        "schedule": "Propose de convenir d'un créneau d'appel ou de rendez-vous et confirme ta disponibilité.",
-        "clarify": "Remercie pour le message et demande poliment quelques précisions complémentaires avant de valider.",
-        "decline": "Décline poliment et avec tact la proposition tout en laissant la porte ouverte pour la suite.",
-        "acknowledge": "Accuse réception avec remerciements et indique que tu reviens vers l'expéditeur très vite.",
-    }.get(reply_intent, "Réponds de manière pertinente à l'e-mail reçu.")
-
-    vocab_terms: List[str] = []
-    if dictionary_items:
-        for d in dictionary_items:
-            if d.get("is_active", 1):
-                w = (d.get("replacement") or d.get("word") or "").strip()
-                if w and w not in vocab_terms:
-                    vocab_terms.append(w)
-
-    sys_prompt = f"""Tu es l'assistant **Réponse E-mail Intelligente** de Kaona Speech.
-L'utilisateur a sélectionné un e-mail ouvert dans son navigateur ou son application mail et souhaite générer une réponse impeccable prête à envoyer.
-
-PARAMÈTRES DE LA RÉPONSE :
-- **Expéditeur détecté** : {eff_sender}
-- **Objet du mail** : {eff_subject or "(Non spécifié)"}
-- **Ton souhaité** : {tone_desc}
-- **Orientation / Intention** : {intent_desc}
-- **Langue** : {"Anglais (English)" if tone == "english" else ("Même langue que l'e-mail reçu (" + ("Anglais" if lang == "en" else "Français") + ")")}
-
-RÈGLES STRICTES :
-1. Rédige UNIQUEMENT le corps de l'e-mail de réponse prêt à être collé dans le champ de réponse (avec formule d'appel adaptée, paragraphes aérés et formule de salutation sobre, sans inventer de signature nominative non fournie dans les consignes).
-2. Si l'utilisateur a dicté ou écrit une consigne spécifique dans `<user_instructions>`, intègre fidèlement 100 % de ses indications (horaires, tarifs, décisions, arguments techniques, tutoiement/vouvoiement, signature).
-3. Respecte l'orthographe exacte du vocabulaire personnalisé : {', '.join(vocab_terms[:35]) or 'Kaona Speech, Uppwind, Antigravity'}.
-4. Ne mets aucun préambule (« Voici une proposition de réponse : ») ni balise Markdown autour du mail."""
-
-    instr_block = (
-        f"<user_instructions>\n{user_instructions.strip()}\n</user_instructions>\n\n"
-        if user_instructions and user_instructions.strip()
-        else ""
-    )
-    user_prompt = (
-        f"<received_email>\n"
-        f"{('Objet : ' + eff_subject + chr(10)) if eff_subject else ''}"
-        f"{email_text.strip()}\n"
-        f"</received_email>\n\n"
-        f"{instr_block}"
-        f"Rédige la réponse e-mail complète prête à envoyer :"
-    )
-    return sys_prompt, user_prompt
-
-
-def build_email_reply_fallback(
-    email_text: str,
-    user_instructions: str = "",
-    tone: str = "professional",
-    reply_intent: str = "auto",
-    sender_name: str = "",
-    subject: str = "",
-    dictionary_items: Optional[List[Dict[str, Any]]] = None,
-    win_info: Optional[Dict[str, Any]] = None,
-    user_display_name: str = "",
-) -> Dict[str, Any]:
-    """
-    Deterministic smart Email Reply generator when offline (or when generating instant quick variants).
-    Extracts sender, subject, and language, and builds tailored email replies in French or English.
-    """
-    meta = parse_email_metadata(email_text, win_info)
-    eff_sender = (sender_name or meta["sender_name"] or "").strip()
-    first_name = eff_sender.split()[0] if eff_sender else ""
-    eff_subject = (subject or meta["subject"] or "").strip()
-    if eff_subject and not eff_subject.lower().startswith("re:"):
-        reply_subject = f"Re: {eff_subject}"
-    else:
-        reply_subject = eff_subject or "Re: Votre message"
-
-    signer_full = (user_display_name or "").strip()
-    signer_short = signer_full.split()[0] if signer_full else ""
-
-    is_en = (tone == "english") or (meta["detected_lang"] == "en" and tone != "formal")
-    clean_instr = ""
-    if user_instructions and user_instructions.strip():
-        cleaned_i, _ = apply_deterministic_rules(user_instructions.strip(), dictionary_items or [], [])
-        clean_instr = (cleaned_i or user_instructions).strip()
-        # Strip spoken meta-prefixes like "Dis-lui que " / "Réponds-lui que " / "Tell him that "
-        clean_instr = re.sub(
-            r"^(?:dis-lui\s+que\s+|dis-leur\s+que\s+|r[ée]ponds(?:-lui)?\s+que\s+|indique(?:-lui)?\s+que\s+|tell\s+(?:him|her|them)\s+that\s+)",
-            "",
-            clean_instr,
-            flags=re.IGNORECASE,
-        ).strip()
-        if clean_instr and clean_instr[0].islower():
-            clean_instr = clean_instr[0].upper() + clean_instr[1:]
-
-    if is_en:
-        greeting = f"Hi {first_name}," if first_name else "Hello,"
-        if tone == "formal":
-            greeting = f"Dear {eff_sender}," if eff_sender else "Hello,"
-        closing_sign = f"\n{signer_full}" if signer_full else ""
-        closing = (f"Best regards,{closing_sign}") if tone != "concise" else (f"Best,{closing_sign}")
-        if clean_instr:
-            body_core = f"Thank you for your email.\n\n{clean_instr}\n\nPlease let me know if you need any further information."
-        elif reply_intent == "accept":
-            body_core = "Thank you for reaching out. That works great for me — I confirm and we can move forward as discussed."
-        elif reply_intent == "schedule":
-            body_core = "Thank you for your message. I would be happy to discuss this over a quick call — let me know what times work best for you this week."
-        elif reply_intent == "clarify":
-            body_core = "Thank you for your email. Before we proceed, could you share a few more details regarding your timeline and specific requirements?"
-        elif reply_intent == "decline":
-            body_core = "Thank you very much for thinking of me and for reaching out. Unfortunately, I won't be able to take this on at the moment, but I hope we can collaborate in the future."
-        else:
-            body_core = "Thank you for your email and for the details shared. I have noted everything and will get back to you shortly with the next steps."
-    else:
-        greeting = f"Bonjour {first_name}," if first_name else "Bonjour,"
-        if tone == "friendly":
-            greeting = f"Salut {first_name}," if first_name else "Bonjour,"
-        closing_sign = f"\n{signer_full}" if signer_full else ""
-        closing = (
-            f"Bien cordialement,{closing_sign}"
-            if tone in ("professional", "formal")
-            else (f"À très vite,{closing_sign}" if tone == "friendly" else f"Cordialement,{closing_sign}")
-        )
-        if clean_instr:
-            if tone == "concise":
-                body_core = f"Merci pour votre message.\n\n{clean_instr}"
-            else:
-                body_core = (
-                    f"Merci pour votre message et pour ces éléments.\n\n"
-                    f"{clean_instr}\n\n"
-                    f"N'hésitez pas si vous avez la moindre question d'ici là."
-                )
-        elif reply_intent == "accept":
-            body_core = (
-                "Merci beaucoup pour votre message.\n\n"
-                "C'est tout bon pour moi, je vous confirme mon accord sur ces éléments. "
-                "N'hésitez pas à me tenir informé de la prochaine étape."
-            )
-        elif reply_intent == "schedule":
-            body_core = (
-                "Merci pour votre message.\n\n"
-                "Je serais ravi d'en discuter de vive voix. Quelles seraient vos disponibilités cette semaine pour un point rapide ?"
-            )
-        elif reply_intent == "clarify":
-            body_core = (
-                "Merci pour votre message.\n\n"
-                "Afin de vous apporter une réponse précise, pourriez-vous me donner quelques précisions complémentaires sur le périmètre et l'échéance souhaitée ?"
-            )
-        elif reply_intent == "decline":
-            body_core = (
-                "Je vous remercie vivement pour votre message et votre intérêt.\n\n"
-                "Malheureusement, mon planning actuel ne me permet pas de donner une suite favorable dans l'immédiat, mais je reste bien entendu à l'écoute pour de prochains projets."
-            )
-        else:
-            body_core = (
-                "Merci beaucoup pour votre message, j'ai bien pris connaissance de l'ensemble de ces éléments.\n\n"
-                "Je reviens vers vous très rapidement avec un retour détaillé."
-            )
-
-    full_reply = f"{greeting}\n\n{body_core}\n\n{closing}"
-    return {
-        "subject": reply_subject,
-        "sender_name": eff_sender,
-        "sender_email": meta["sender_email"],
-        "mail_app": meta["mail_app"],
-        "detected_lang": "en" if is_en else "fr",
-        "reply_body": full_reply,
-    }
-
-
-
-
 

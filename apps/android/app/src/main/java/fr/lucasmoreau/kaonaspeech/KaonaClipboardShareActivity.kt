@@ -13,7 +13,7 @@ import android.widget.Toast
 
 /**
  * Receives `ACTION_SEND` / `ACTION_SEND_MULTIPLE` from the share sheet (Kaona Clipboard v1).
- * - A shared pairing link (`https://os.lucasmoreau.fr/clip#key=…`) pairs the phone, after a
+ * - A shared pairing link (`<relay>/clip#key=…`) pairs the phone, after a
  *   confirmation.
  * - Anything else (text, images, videos, files) is sent to the relay after a confirmation, then
  *   the desktop imports it.

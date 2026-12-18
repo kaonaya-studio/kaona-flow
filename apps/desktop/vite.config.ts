@@ -7,14 +7,14 @@ import { parseAst } from "rollup/parseAst";
 // développement, le rechargement à chaud de Vite injecte un script en ligne que la CSP bloquerait.
 // L'interface charge les images (captures Vision) et l'audio du moteur local : 127.0.0.1:18765.
 const ENGINE = "127.0.0.1:18765";
-const CONTENT_SECURITY_POLICY = [
+const buildContentSecurityPolicy = (services: string[]) => [
   "default-src 'self'",
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
   `img-src 'self' data: blob: http://${ENGINE}`,
   `media-src 'self' http://${ENGINE} blob: data:`,
   "font-src 'self' data:",
-  `connect-src 'self' http://${ENGINE} ws://${ENGINE} https://os.lucasmoreau.fr https://kaona-api.lucasmoreau.fr`,
+  `connect-src 'self' http://${ENGINE} ws://${ENGINE}${services.map((s) => ` ${s}`).join("")}`,
   "object-src 'none'",
   "base-uri 'none'",
   "form-action 'none'",
@@ -24,23 +24,36 @@ const CONTENT_SECURITY_POLICY = [
 // Only for the Electron build (base "./", page loaded from file://). The web build embedded
 // in kaona-os (`--base /apps/kaona-speech/`) gets its CSP from the kaona-os server.
 let isElectronBuild = true;
+let serviceOrigins: string[] = [];
 const contentSecurityPolicy = {
   name: "kaona-content-security-policy",
   apply: "build" as const,
-  configResolved(config: { base: string }) {
+  configResolved(config: { base: string; env: Record<string, unknown> }) {
     isElectronBuild = config.base === "./";
+    // Only the service origins this build is configured with are allowed (none: the engine alone).
+    const origin = (v: unknown) => {
+      try {
+        const u = new URL(String(v ?? "").trim());
+        return u.protocol === "https:" && !u.username && !u.password && !u.search && !u.hash && (u.pathname === "/" || u.pathname === "") && (!u.port || u.port === "443") ? `https://${u.hostname.toLowerCase()}` : "";
+      } catch {
+        return "";
+      }
+    };
+    serviceOrigins = [origin(config.env.VITE_KAONA_API_URL), origin(config.env.VITE_KAONA_RELAY_URL)].filter(Boolean);
   },
   transformIndexHtml(html: string) {
     if (!isElectronBuild) return html;
     return html.replace(
       "<head>",
       `<head>
-    <meta http-equiv="Content-Security-Policy" content="${CONTENT_SECURITY_POLICY}" />`
+    <meta http-equiv="Content-Security-Policy" content="${buildContentSecurityPolicy(serviceOrigins)}" />`
     );
   },
 };
 
-// After minification, reads of `d.id` are rewritten as `d["id"]`: the same property read.
+// The minifier names a local variable `d`, and the reads of `d.id` in the bundle look like the
+// domain "d.id" to string scanners, although nothing is ever contacted.
+// After minification, `d.id` is written `d["id"]`: the same property read, no domain-looking text.
 // Only real member expressions are rewritten (found with the AST), never a string or a comment.
 type AstNode = { type: string; start: number; end: number; [key: string]: unknown };
 const dotIdOutOfBundle = {

@@ -2,7 +2,6 @@ import React from "react";
 import { FloatingPill } from "./components/FloatingPill";
 import { Dashboard } from "./components/Dashboard";
 import { VisionOverlay } from "./components/VisionOverlay";
-import { ReplyPopupWindow } from "./components/ReplyPopupWindow";
 import { I18nProvider } from "./i18n/I18nContext";
 
 export const App: React.FC = () => {
@@ -23,15 +22,6 @@ export const App: React.FC = () => {
     return (
       <I18nProvider>
         <VisionOverlay />
-      </I18nProvider>
-    );
-  }
-
-  if (windowType === "reply") {
-    document.title = "Kaona Flow";
-    return (
-      <I18nProvider>
-        <ReplyPopupWindow />
       </I18nProvider>
     );
   }

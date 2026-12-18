@@ -22,7 +22,7 @@ class NetGuardTests(unittest.TestCase):
         self.assertTrue(net_guard.is_local_address("192.168.5.10"))
         self.assertTrue(net_guard.is_local_address("10.0.0.5"))
         self.assertTrue(net_guard.is_local_address("172.16.0.1"))
-        # Tailscale CGNAT range
+        # CGNAT range (mesh VPN)
         self.assertTrue(net_guard.is_local_address("100.64.0.1"))
         self.assertTrue(net_guard.is_local_address("100.100.100.100"))
 

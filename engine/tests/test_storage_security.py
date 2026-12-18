@@ -196,10 +196,10 @@ class KaonaIdSecurityTests(unittest.TestCase):
         # Verify file exists on disk
         self.assertTrue(kaona_id.SESSION_TOKEN_PATH.exists())
         raw_file = kaona_id.SESSION_TOKEN_PATH.read_bytes()
-        # The file holds the token encrypted
+        # Token must not be stored in plaintext in the file
         self.assertNotIn(b"secret-kaona-token-xyz789", raw_file)
 
-        # The token is not in the SQLite kaona_id table
+        # Verify plaintext token is NOT in SQLite kaona_id table
         conn = self.mock_db._connect()
         try:
             row = conn.execute("SELECT value FROM kaona_id WHERE key='token'").fetchone()
@@ -217,22 +217,22 @@ class KaonaIdSecurityTests(unittest.TestCase):
 
     def test_session_token_migration_from_legacy_sqlite(self):
         sync = kaona_id.KaonaIdSync(self.mock_db)
-        # Token present in the SQLite kaona_id table
+        # Simulate legacy plaintext token in SQLite
         conn = self.mock_db._connect()
         try:
-            conn.execute("INSERT OR REPLACE INTO kaona_id (key, value) VALUES ('token', 'legacy-format-token')")
+            conn.execute("INSERT OR REPLACE INTO kaona_id (key, value) VALUES ('token', 'legacy-plaintext-token')")
             conn.commit()
         finally:
             conn.close()
 
         # Calling _get("token") should migrate it
         tok = sync._get("token")
-        self.assertEqual(tok, "legacy-format-token")
+        self.assertEqual(tok, "legacy-plaintext-token")
 
         # Verify encrypted file was created
         self.assertTrue(kaona_id.SESSION_TOKEN_PATH.exists())
 
-        # The SQLite row was removed
+        # Verify legacy plaintext was deleted from SQLite
         conn = self.mock_db._connect()
         try:
             row = conn.execute("SELECT value FROM kaona_id WHERE key='token'").fetchone()

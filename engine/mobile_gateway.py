@@ -2,10 +2,10 @@
 Kaona Flow — appairage des téléphones et passerelle réseau local (« Continuity »)
 
 Sécurité et architecture :
-  - Le moteur principal reste lié à `127.0.0.1:18765` (sauf si `KAONA_HOST` l'ouvre au réseau, voir engine/security.py).
+  - Le moteur principal reste lié à `127.0.0.1:18765` (jamais exposé au réseau).
   - Désactivée par défaut (`mobile_gateway_enabled`).
   - Jamais d'écoute sur toutes les interfaces. La passerelle n'écoute que sur l'adresse
-    du dernier QR Code affiché (plus les adresses Tailscale de la machine, pour le repli des apps),
+    du dernier QR Code affiché (plus les adresses VPN de la machine, pour le repli des apps),
     sinon sur les seules adresses privées de la machine ; elle suit les changements de réseau.
   - Appairage v3 :
       * écoute en TLS sur le port `18768`, certificat auto-signé du PC (`gateway_tls.py`) dont les
@@ -110,7 +110,7 @@ _LISTEN_NETWORKS = tuple(
         "10.0.0.0/8",  # RFC 1918
         "172.16.0.0/12",  # RFC 1918
         "192.168.0.0/16",  # RFC 1918
-        "100.64.0.0/10",  # CGNAT, plage utilisée par Tailscale
+        "100.64.0.0/10",  # CGNAT, plage utilisée par les VPN maillés
         "169.254.0.0/16",  # lien-local
     )
 )
@@ -171,8 +171,8 @@ def choose_listen_addresses(pairing_ip: Optional[str], candidates: List[str]) ->
     Adresses sur lesquelles la passerelle écoute.
 
     - `candidates` : adresses de la machine proposables dans un QR Code ; seules les privées sont gardées.
-    - Adresse d'appairage encore présente : elle seule, plus les adresses Tailscale de la machine
-      (les apps iOS et Android gardent une adresse Tailscale de repli, il ne faut pas la couper).
+    - Adresse d'appairage encore présente : elle seule, plus les adresses VPN de la machine
+      (les apps iOS et Android gardent une adresse VPN de repli, il ne faut pas la couper).
     - Sinon (inconnue, ou disparue après un changement de réseau) : toutes les adresses privées.
     - Aucune adresse privée : liste vide, la passerelle n'écoute nulle part.
     """
@@ -206,7 +206,7 @@ def _bind_listen_sockets(hosts: List[str], port: int) -> "tuple[List[socket.sock
 
 def discover_host_network_ips() -> Dict[str, Any]:
     """
-    Detects LAN Wi-Fi/Ethernet IPv4 (`192.168.x.x` / `10.x.x.x` / `172.16-31.x.x`) and Tailscale IPv4 (`100.x.y.z`).
+    Detects LAN Wi-Fi/Ethernet IPv4 (`192.168.x.x` / `10.x.x.x` / `172.16-31.x.x`) and mesh-VPN IPv4 (`100.x.y.z`).
     """
     lan_ips: List[str] = []
     tailscale_ips: List[str] = []
@@ -922,7 +922,8 @@ class MobilePairingGateway:
         """
         if self._auth_rate_limited(ip):
             return 429, {"ok": False, "reason": "rate_limited", "detail": "Trop d'essais refusés, réessaie dans une minute."}
-        # Chiffres ASCII seulement : validation stricte avant toute comparaison.
+        # Chiffres ASCII seulement. Un chiffre Unicode passait isdigit(), puis
+        # compare_digest levait TypeError (chaîne non ASCII) avant que l'essai soit compté.
         typed = ascii_digits(code)
         scope = ""
         with self._lock:
@@ -1555,7 +1556,8 @@ class MobilePairingGateway:
                 parts.append(f"{payload.synced_history} dictee(s) synchronisee(s)")
             summary_msg = " · ".join(parts) if parts else "Synchronisation Wi-Fi Maison terminee"
 
-            # The dashboard shows it as a system notification (Electron).
+            # The dashboard shows it as a system notification (Electron): no PowerShell toast
+            # any more. The old code also broadcast through a missing attribute.
             try:
                 parent.coordinator.ws_manager.broadcast_threadsafe(
                     {

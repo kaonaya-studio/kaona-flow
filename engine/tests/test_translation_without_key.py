@@ -1,11 +1,11 @@
-"""Translation without a key: no fallback to an undocumented translation service. With neither the
+"""Translation without a key (lot G2): no fallback to an undocumented translation service. With neither the
 user's key nor Ollama, the text stays as dictated and the label says why. Without network."""
 
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from engine.brain import llm_polish, subtitle_studio
+from engine.brain import llm_polish
 
 SOURCE = Path(llm_polish.__file__).read_text(encoding="utf-8")
 MAIN = (Path(llm_polish.__file__).resolve().parents[1] / "main.py").read_text(encoding="utf-8")
@@ -61,47 +61,9 @@ class TranslationWithoutKeyTests(unittest.TestCase):
         for label in labels:
             self.assertTrue(llm_polish.is_untranslated(label), label)
 
-    def test_subtitles_lines_left_untranslated_are_counted(self):
-        cues = [
-            {"text": "Bonjour", "translated_text": "Hello", "translated_lang": "en"},
-            {"text": "Salut"},
-            {"text": "Monde", "translated_text": "Mundo", "translated_lang": "es"},
-            {"text": "   "},
-            {"text": "Merci", "translated_text": "", "translated_lang": "en"},
-        ]
-        self.assertEqual(subtitle_studio.count_untranslated_cues(cues, "EN"), 3)
-        self.assertEqual(subtitle_studio.count_untranslated_cues(cues, "off"), 0)
-        self.assertEqual(subtitle_studio.count_untranslated_cues([], "en"), 0)
-
-    def test_subtitles_route_reports_the_untranslated_lines(self):
-        route = MAIN[MAIN.index('@app.post("/api/subtitles/translate")'):MAIN.index("class SubtitleDubInput")]
-        self.assertIn('"untranslated": count_untranslated_cues(translated_cues, payload.target_lang)', route)
-
     def test_the_message_is_a_plain_sentence(self):
         self.assertEqual(str(llm_polish.TranslationUnavailable(llm_polish.TRANSLATION_UNAVAILABLE)),
                          "Pas de traduction : ajoute une clé API ou Ollama.")
-
-    def test_subtitles_without_an_engine_say_so_instead_of_copying_the_cues(self):
-        llm = mock.MagicMock()
-        llm.generate_structured_text.return_value = ("", "", "", 0)
-        llm.translate_text.side_effect = lambda text, **k: (text, "Local", llm_polish.TRANSLATION_UNAVAILABLE, 0)
-        cues = [{"index": 1, "start": 0.0, "end": 1.0, "text": "Bonjour"}]
-        with self.assertRaises(llm_polish.TranslationUnavailable) as err:
-            subtitle_studio.translate_subtitle_cues(cues, "en", llm, {}, {})
-        self.assertIn("clé API", str(err.exception))
-        llm.translate_text.side_effect = lambda text, **k: ("Hello", "Gemini", "m", 3)
-        out = subtitle_studio.translate_subtitle_cues(cues, "en", llm, {}, {})
-        self.assertEqual(out[0]["translated_text"], "Hello")
-
-    def test_subtitles_a_blip_after_a_success_keeps_what_was_translated(self):
-        llm = mock.MagicMock()
-        llm.generate_structured_text.return_value = ("", "", "", 0)
-        answers = iter([("Hello", "Gemini", "m", 3), ("Salut", "Local", llm_polish.TRANSLATION_FAILED, 0), ("World", "Gemini", "m", 3)])
-        llm.translate_text.side_effect = lambda text, **k: next(answers)
-        cues = [{"index": i, "start": float(i), "end": i + 1.0, "text": t} for i, t in enumerate(["Bonjour", "Salut", "Monde"], 1)]
-        out = subtitle_studio.translate_subtitle_cues(cues, "en", llm, {}, {})
-        self.assertEqual([c.get("translated_text") for c in out], ["Hello", None, "World"])
-        self.assertEqual(subtitle_studio.count_untranslated_cues(out, "en"), 1, "the skipped line is reported")
 
     def test_the_engine_never_stores_the_source_as_its_translation(self):
         # engine/main.py is too heavy to import here: its callers are checked in the source.

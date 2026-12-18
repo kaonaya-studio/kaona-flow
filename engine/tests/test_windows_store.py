@@ -10,6 +10,8 @@ import asyncio
 import os
 import sys
 import unittest
+
+from engine.tests import _services
 from pathlib import Path
 from unittest import mock
 
@@ -48,7 +50,7 @@ class WindowsStoreGuards(unittest.TestCase):
     def test_download_and_launch_refused_without_request(self):
         up = updater.SignedOTAUpdater("2.4.4")
         # Even with a stale offer in memory, nothing is downloaded or run.
-        up.last_check = {"update_available": True, "download_url": "https://kaona-api.lucasmoreau.fr/x.exe"}
+        up.last_check = {"update_available": True, "download_url": "https://api.example.com/x.exe"}
         up.download_state.update({"status": "ready", "installer_path": sys.executable})
         with mock.patch.object(updater.httpx, "AsyncClient", _NoNetwork), \
                 mock.patch.object(updater.subprocess, "Popen", side_effect=AssertionError("installer launched")):
@@ -85,6 +87,15 @@ class NormalBuildUnchanged(unittest.TestCase):
         with mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop("KAONA_WINDOWS_STORE", None)
             self.assertFalse(store.is_windows_store())
+
+
+
+def setUpModule():
+    _services.start()
+
+
+def tearDownModule():
+    _services.stop()
 
 
 if __name__ == "__main__":

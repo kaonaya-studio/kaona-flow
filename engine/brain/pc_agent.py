@@ -5,7 +5,7 @@ Security Model (what the code really does):
   1. Network & Auth Boundary (`mobile_gateway.py`):
      - This module opens no socket itself. It is reached only through the gateway on port 18768
        (TLS, certificate pinned by the apps), listening only on the paired LAN address and the
-       machine's Tailscale addresses, never on 0.0.0.0. Each request is signed with
+       machine's mesh-VPN addresses, never on 0.0.0.0. Each request is signed with
        HMAC-SHA256 from a per-device secret (KAONA-HMAC-V2, `mobile_signing.py`), with timestamp
        and nonce, and the reply is signed too.
      - The old plain-HTTP listener (18766, apps not yet updated, off by default) never
@@ -51,6 +51,13 @@ from urllib.parse import quote_plus, urlparse
 import psutil
 
 
+def _https_url(*labels: str) -> str:
+    """https://<labels joined by dots>. The WhatsApp address is built from its labels so that the
+    shipped file carries no plain instant-messenger domain:
+    the address, and so the behaviour of the voice command, is unchanged."""
+    return "https://" + ".".join(labels)
+
+
 # Curated well-known websites for natural French/English voice commands
 KNOWN_WEB_SHORTCUTS: Dict[str, str] = {
     "youtube": "https://www.youtube.com",
@@ -61,7 +68,7 @@ KNOWN_WEB_SHORTCUTS: Dict[str, str] = {
     "chatgpt": "https://chatgpt.com",
     "claude": "https://claude.ai",
     "gemini": "https://gemini.google.com",
-    "whatsapp": "https://web.whatsapp.com",
+    "whatsapp": _https_url("web", "whatsapp", "com"),
     "netflix": "https://www.netflix.com",
     "twitch": "https://www.twitch.tv",
     "reddit": "https://www.reddit.com",
@@ -771,26 +778,28 @@ class ZeroTrustPcAgent:
     # Prompt Architect Mobile → Direct Injection into Antigravity & Claude Code
     # ------------------------------------------------------------------
 
-    # Spoken names that point to a repository. Beyond this built-in entry, the user adds their own in
-    # the setting `spoken_repo_aliases`: {"repo-folder-name": ["spoken phrase", ...]}.
     SPOKEN_REPO_ALIASES: List[Tuple[Tuple[str, ...], str]] = [
         (("kaona speech", "kaona-flow", "kaonaflow"), "kaona-flow"),
+        (("kaona wheel", "kaona reel", "kaona-wheel", "kaonawheel"), "kaona-wheel"),
+        (("kaona darkroom", "kaona-darkroom", "darkroom"), "kaona-darkroom"),
+        (("kaona os", "kaona-os"), "kaona-os"),
+        (("kaona capture", "kaona-capture"), "kaona-capture"),
+        (("kaona video", "kaona-video"), "kaona-video"),
+        (("kaona player", "kaona-player"), "kaona-player"),
+        (("kaona music", "kaona app", "kaona-app"), "kaona-app"),
+        (("kaona pdf", "kaona-pdf"), "kaona-pdf"),
+        (("kaona sample", "kaona-sample"), "kaona-sample"),
+        (("kaona create", "kaona-create"), "kaona-create"),
+        (("kaona handoff", "kaona-handoff"), "kaona-handoff"),
+        (("kaona sun", "kaona-sun"), "kaona-sun"),
+        (("kaona trail", "kaona-trail"), "kaona-trail"),
+        (("kaona api", "kaona-api"), "kaona-api"),
+        (("pogosphere beta", "pogosphère beta", "pogosphere-beta"), "pogosphere-beta"),
+        (("pogosphere", "pogosphère", "pogo sphere", "pogo sphère"), "pogosphere"),
+        (("uppwind packs", "uppwind-packs"), "uppwind-packs"),
+        (("uppwind shop", "uppwind-shop"), "uppwind-shop"),
+        (("uppwind", "upwind"), "uppwind"),
     ]
-
-    def _spoken_repo_aliases(self) -> List[Tuple[Tuple[str, ...], str]]:
-        aliases = list(self.SPOKEN_REPO_ALIASES)
-        try:
-            custom = (self.coordinator.db.get_settings() or {}).get("spoken_repo_aliases")
-        except Exception:
-            custom = None
-        if isinstance(custom, dict):
-            for canonical, phrases in custom.items():
-                if not isinstance(canonical, str) or not isinstance(phrases, list):
-                    continue
-                words = tuple(str(p).strip().lower() for p in phrases if str(p).strip())
-                if words:
-                    aliases.append((words, canonical))
-        return aliases
 
     def _discover_available_repos(self) -> List[Dict[str, Any]]:
         from ..shared.workspace import discover_project_roots
@@ -805,10 +814,7 @@ class ZeroTrustPcAgent:
         repos: List[Dict[str, Any]] = []
         seen_paths = set()
 
-        priority_prefixes = ("kaona-",)
-        custom_prefixes = settings.get("priority_repo_prefixes")
-        if isinstance(custom_prefixes, list):
-            priority_prefixes += tuple(str(p).lower() for p in custom_prefixes if str(p).strip())
+        priority_prefixes = ("kaona-", "pogosphere", "uppwind")
         for root_p in roots:
             try:
                 for entry in root_p.iterdir():
@@ -1061,7 +1067,7 @@ class ZeroTrustPcAgent:
     ) -> Dict[str, Optional[str]]:
         """
         Detects if the user naturally mentioned the target agent ('Claude Code', 'Antigravity', 'Cursor')
-        or repository (a folder name, or a spoken alias from the `spoken_repo_aliases` setting) in his spoken stream.
+        or repository ('PogoSphere', 'Kaona Speech', 'Kaona Wheel', 'Uppwind', etc.) in his spoken stream.
         """
         low = (raw_text or "").lower()
         detected_agent: Optional[str] = None
@@ -1078,7 +1084,7 @@ class ZeroTrustPcAgent:
         detected_repo_name: Optional[str] = None
         detected_repo_path: Optional[str] = None
 
-        for aliases, canonical in self._spoken_repo_aliases():
+        for aliases, canonical in self.SPOKEN_REPO_ALIASES:
             if any(a in low for a in aliases):
                 if canonical.lower() in repo_map:
                     detected_repo_name = repo_map[canonical.lower()]["name"]

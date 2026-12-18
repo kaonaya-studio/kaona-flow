@@ -718,7 +718,7 @@ public final class KaonaAssistantAgent: ObservableObject {
         }
     }
 
-    // MARK: - Zero-Trust PC Agent Bridge (LAN + Tailscale Failover + Kaona ID Auto-Pairing)
+    // MARK: - Zero-Trust PC Agent Bridge (LAN + VPN Failover + Kaona ID Auto-Pairing)
 
     private func dispatchHeadlessPcAgentTask(
         instruction: String,

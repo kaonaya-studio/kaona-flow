@@ -1,17 +1,18 @@
 """
-Kaona Speech — OTA Updater (`os.lucasmoreau.fr` + GitHub Releases)
+Kaona Speech — OTA Updater (update server, release manifest + GitHub Releases)
 
 Besides the SHA-256 of the manifest, every installer must
-carry an Ed25519 signature made offline with the Kaona suite key (engine/update_signature.py).
+carry an Ed25519 signature made offline with the Kaona suite key (engine/update_signature.py), so a
+compromised manifest server can no longer serve an update of its choice.
 
 Features:
-  - Queries the release manifest at `https://os.lucasmoreau.fr/api/kaona-os/releases/kaona-speech`
+  - Queries the release manifest of the configured relay (engine/services_config.py)
     (`KAONA_UPDATE_URL` override in a development checkout only; GitHub Releases fallback).
   - Real semantic version comparison (`1.0.0` vs `1.1.0`, etc.).
   - Streaming background download to `%LOCALAPPDATA%\\KaonaSpeech\\updates\\` with progress events.
   - Mandatory verification BEFORE any execution, in this order:
       1. Version strictly newer than the running one (no downgrade).
-      2. Installer and `.sig` only from https://kaona-api.lucasmoreau.fr/v1/updates/speech/files/,
+      2. Installer and `.sig` only from https://<update server>/v1/updates/speech/files/,
          redirects refused.
       3. SHA-256 / SHA-512 digest match against the manifest.
       4. Ed25519 signature: `<url>.v3.sig` of `kaona-flow-update:v3:platform:<this platform>:version:
@@ -36,6 +37,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional, Tuple
 
+from engine import services_config
 from engine.store import STORE_UPDATES_NOTE, is_windows_store
 
 import httpx
@@ -63,13 +65,12 @@ def _dev_env(name: str, default: str) -> str:
     return (os.environ.get(name) or default) if _DEV_CHECKOUT else default
 
 
+# An address that is not configured stays empty: the matching channel is skipped.
 PRIMARY_MANIFEST_URL = _dev_env(
     "KAONA_UPDATE_URL",
-    "https://os.lucasmoreau.fr/api/kaona-os/releases/kaona-speech",
+    (services_config.relay_base() + "/api/kaona-os/releases/kaona-speech") if services_config.relay_base() else "",
 )
-KAONA_API_UPDATES_URL = (
-    _dev_env("KAONA_API", "https://kaona-api.lucasmoreau.fr").rstrip("/") + "/v1/updates/speech/check"
-)
+KAONA_API_UPDATES_URL = (services_config.api_base() + "/v1/updates/speech/check") if services_config.api_base() else ""
 UPDATES_DIR = USER_VAULT_DIR / "updates"
 UPDATES_DIR.mkdir(parents=True, exist_ok=True)
 if os.name == "posix":
@@ -87,7 +88,7 @@ LINUX_INSTALL_HELPER = "/usr/lib/kaona-speech/install-update"
 
 def is_safe_update_url(url: str) -> bool:
     """Installers come from kaona-api only: no other host, no GitHub."""
-    return is_trusted_download_url(url)
+    return is_trusted_download_url(url, services_config.api_host())
 
 
 def parse_semver(ver: str) -> Tuple[int, int, int, str]:
@@ -367,6 +368,8 @@ class SignedOTAUpdater:
         async with httpx.AsyncClient(timeout=4.5, follow_redirects=True) as client:
             # 1. Query kaona-api unified updates endpoint (shared with publish_win_update.mjs / publish-update.mjs)
             try:
+                if not KAONA_API_UPDATES_URL:
+                    raise RuntimeError("update server not configured")
                 r_api = await client.get(
                     KAONA_API_UPDATES_URL,
                     params={"version": self.current_version, "platform": kaona_plat},
@@ -398,9 +401,9 @@ class SignedOTAUpdater:
             except Exception:
                 pass
 
-            # 2. Fallback to os.lucasmoreau.fr release manifest
+            # 2. Fallback to the release manifest
             if not remote_manifest:
-                for url in (PRIMARY_MANIFEST_URL,):
+                for url in ((PRIMARY_MANIFEST_URL,) if PRIMARY_MANIFEST_URL else ()):
                     try:
                         resp = await client.get(url, params={"platform": plat, "arch": arch, "current": self.current_version}, headers=headers)
                         if resp.status_code == 200:
@@ -611,7 +614,7 @@ class SignedOTAUpdater:
         """
         sig3_url = signature_v3_url_for(installer_url)
         sig_url = signature_url_for(installer_url)
-        if not (is_trusted_download_url(sig3_url) and is_trusted_download_url(sig_url)):
+        if not (is_safe_update_url(sig3_url) and is_safe_update_url(sig_url)):
             return False, "Adresse de la signature non autorisée : mise à jour refusée."
         kaona_plat = self._kaona_platform()
         try:

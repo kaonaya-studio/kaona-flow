@@ -4,7 +4,7 @@
 // Before the archive (a zip of the .app made with ditto) replaces the app in place, in this
 // order, any failure refusing the update:
 //   1. its version is strictly newer than the running one;
-//   2. it and its .sig come from https://kaona-api.lucasmoreau.fr/v1/updates/speech/files/ only,
+//   2. it and its .sig come from https://<update server>/v1/updates/speech/files/ only,
 //      redirects refused;
 //   3. its SHA-256 matches the manifest;
 //   4. <zip>.v3.sig, when published, is the Ed25519 signature, by the Kaona suite key, of
@@ -23,19 +23,20 @@ const crypto = require("crypto");
 const { execFileSync, spawnSync } = require("child_process");
 const { app, dialog } = require("electron");
 const sig = require("./update-signature.cjs");
+const services = require("./services.cjs");
+const { afterStartup, UPDATE_CHECK_AFTER_MS } = require("./after-startup.cjs");
 
 // As on the engine side, an installed app does not read the environment. A
 // program of the account could otherwise silence updates (KAONA_API pointing at a server that
 // always answers "up to date") or have them installed without asking (KAONA_UPDATE_AUTO). These
 // variables only count in a development build (process.defaultApp: `electron .`).
-const DEFAULT_API = "https://kaona-api.lucasmoreau.fr";
 function devEnv(name, proc = process) {
   return proc && proc.defaultApp ? (proc.env || {})[name] : undefined;
 }
+// "" when the build has no update server: check() then does nothing.
 function apiBase(proc = process) {
-  return (devEnv("KAONA_API", proc) || DEFAULT_API).replace(/\/+$/, "");
+  return services.apiBase(proc);
 }
-const API = apiBase();
 const TEAM_ID = "P5XGV7D886";
 // The only macOS build published (check() refuses an answer without it); named by a v3 signature.
 const UPDATE_PLATFORM = "darwin-aarch64";
@@ -68,7 +69,9 @@ function newerThan(candidate, current) {
 
 async function check(appKey, version, isStrictLocal) {
   if (await strictLocalBlocks(isStrictLocal)) return null;
-  const url = `${API}/v1/updates/${appKey}/check?version=${encodeURIComponent(version)}&platform=darwin-aarch64`;
+  const api = apiBase();
+  if (!api) return null;
+  const url = `${api}/v1/updates/${appKey}/check?version=${encodeURIComponent(version)}&platform=darwin-aarch64`;
   const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
   if (!res.ok) throw new Error(`vérification : erreur ${res.status}`);
   const info = await res.json();
@@ -284,7 +287,7 @@ async function install(info, appName, log) {
 }
 
 /**
- * Starts the checks: a minute after launch, then every 6 hours. When a version is
+ * Starts the checks: 10 seconds after launch (after-startup.cjs), then every 6 hours. When a version is
  * ready, asks once: « Installer et relancer » or « Plus tard » (asked again next time).
  */
 function start({ appKey, appName, displayName, version, beforeRelaunch, isStrictLocal, onAvailable }) {
@@ -337,8 +340,8 @@ function start({ appKey, appName, displayName, version, beforeRelaunch, isStrict
       busy = false;
     }
   };
-  // First automatic check a minute after launch, then every 6 hours.
-  setTimeout(run, 60 * 1000);
+  // First automatic check once the app has opened (after-startup.cjs), then every 6 hours.
+  afterStartup(run, UPDATE_CHECK_AFTER_MS);
   setInterval(run, CHECK_EVERY_MS);
   return run;
 }

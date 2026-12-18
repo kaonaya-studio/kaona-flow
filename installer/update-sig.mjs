@@ -4,7 +4,7 @@
 // Signs the artifact with the offline Kaona suite key (apps/desktop/scripts/sign-update.mjs,
 // key file named by KAONA_UPDATE_SIGNING_KEY, never printed), checks the signature, then uploads
 // `<name>.sig` next to it in kaona-api, through the SSH route like the artifact itself. Called BEFORE the artifact and
-// the manifest are sent: no signature, nothing is published. Kaona Flow refuses an
+// the manifest are sent: no signature, nothing is published. Since 2.4.3, Kaona Flow refuses an
 // update without a valid .sig (engine/update_signature.py, electron/update-signature.cjs).
 //
 // Since the v3 format, two files are published side by side:

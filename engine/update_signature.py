@@ -52,7 +52,6 @@ UPDATE_PLATFORMS = ("windows-x86_64", "darwin-aarch64", "linux-x86_64", "linux-a
 MIN_SIGNATURE_VERSION = 2
 
 # Installers and their .sig are only ever downloaded from here.
-UPDATE_DOWNLOAD_HOST = "kaona-api.lucasmoreau.fr"
 UPDATE_DOWNLOAD_PATH_PREFIX = "/v1/updates/speech/files/"
 MAX_SIGNATURE_BYTES = 4096
 
@@ -230,14 +229,15 @@ def verify_update_signatures(
     return 0
 
 
-def is_trusted_download_url(url: str) -> bool:
-    """True only for https://kaona-api.lucasmoreau.fr/v1/updates/speech/files/<name>."""
+def is_trusted_download_url(url: str, host: str = "") -> bool:
+    """True only for https://<host>/v1/updates/speech/files/<name>; False when no host is given."""
     try:
         p = urlparse(str(url or ""))
         port = p.port  # raises ValueError on a malformed port
     except Exception:
         return False
-    if p.scheme != "https" or (p.hostname or "").lower() != UPDATE_DOWNLOAD_HOST:
+    host = (host or "").lower()
+    if not host or p.scheme != "https" or (p.hostname or "").lower() != host:
         return False
     if port not in (None, 443) or p.username or p.password:
         return False

@@ -6,11 +6,13 @@ from typing import Dict
 from engine.shared import hotkeys_core as win_hotkeys
 from engine.macos.keys import EventTap
 
-# A MacBook has no right Control: the Windows default push-to-talk (RightCtrl) becomes
-# Right Option, and the Win key of the Windows defaults is Command.
+# The Windows defaults (hold Ctrl+Win to dictate, Ctrl+Win+Space for hands-free) become the Fn
+# (Globe) key and Fn+Space. A MacBook has no right Control: the former default (RightCtrl)
+# becomes Right Option.
 MAC_DEFAULTS = {
     "rightctrl": "RightAlt",
-    "ctrl+win": "Ctrl+Cmd",
+    "ctrl+win": "Fn",
+    "ctrl+win+space": "Fn+Space",
 }
 
 
@@ -28,8 +30,9 @@ class MacHotkeyManager(win_hotkeys.HotkeyManagerCore):
     def update_config(self, settings: Dict) -> None:
         patched = dict(settings or {})
         # A blank value means the default too (the core would fall back to Right Control).
-        patched["shortcut_ptt"] = _mac_shortcut(patched.get("shortcut_ptt") or "RightCtrl")
-        patched["shortcut_ptt_alt"] = _mac_shortcut(patched.get("shortcut_ptt_alt", "Ctrl+Win"))
+        patched["shortcut_ptt"] = _mac_shortcut(patched.get("shortcut_ptt") or "Ctrl+Win")
+        patched["shortcut_ptt_alt"] = _mac_shortcut(patched.get("shortcut_ptt_alt", ""))
+        patched["shortcut_handsfree"] = _mac_shortcut(patched.get("shortcut_handsfree", "Ctrl+Win+Space"))
         super().update_config(patched)
 
     def _on_mac_key(self, vk: int, is_down: bool) -> None:

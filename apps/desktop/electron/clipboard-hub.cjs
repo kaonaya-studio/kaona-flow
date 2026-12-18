@@ -1,23 +1,25 @@
-// Kaona Clipboard inside Kaona Flow: LAN transfer + share links.
+// Kaona Clipboard inside Kaona Flow (fiche 02): items between devices + share links.
 //
-// The transfer code itself is Kaona Capture's module (kaona-clipboard.cjs, qr-svg.cjs,
-// secret-store.cjs, clipboard-compat.cjs), shared with Kaona Capture; Kaona Flow's copy adds a
-// per-session tag and a challenge-response to the UDP discovery. This file only adapts it to
-// Kaona Flow:
+// The clipboard store, the phone drop page and the relay come from Kaona Capture's module
+// (kaona-clipboard.cjs, qr-svg.cjs, secret-store.cjs, clipboard-compat.cjs). Items between
+// computers go through kaona-lan/1 (flow-lan.cjs, electron/lan/ shared with Kaona Files).
+// This file adapts them to Kaona Flow:
 // - settings in <userData>/kaona-clipboard.json, the sync key sealed by the OS keystore;
-// - the LAN hub (HTTP 18770-18779 + UDP 53318) is OFF until the user turns it on;
-// - the machine name is not broadcast unless the user allows it (kaona-localsend-v2);
-// - every item pushed by another device waits for the user's OK, refused after 60 s;
+// - local network sharing (the phone drop page, item links, kaona-lan) is OFF until the user
+//   turns it on;
+// - only paired computers may send an item, and each one waits for the user's OK (refused
+//   after 60 s);
 // - the engine's "100% Local" mode turns off the relay (share links, phone sync), which the
 //   engine's network guard cannot see from here;
-// - the renderer never passes a file path or a peer address: files are picked in this
-//   process, and an item can only be sent to a peer found by the UDP discovery.
+// - the renderer never passes a file path or an address: files are picked in this process, and
+//   an item can only be sent to a paired computer, named by its id.
 
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 
 const kaonaClipboard = require("./kaona-clipboard.cjs");
+const { createFlowLan } = require("./flow-lan.cjs");
 const { createSecretStore, writeFileAtomic } = require("./secret-store.cjs");
 const { createClipboardCompat } = require("./clipboard-compat.cjs");
 
@@ -83,47 +85,6 @@ function buildConfirmDialogOptions(info = {}, lang = "en", signal = undefined) {
   };
 }
 
-// Sending to a peer that has not proven it holds the same key (any peer in
-// 100% Local, or a packet replayed by someone else) asks first, with the peer's address.
-const SEND_CONFIRM_I18N = {
-  en: { message: "Send this item to a device that has not proven it uses your key?", device: "Device", item: "Item", cancel: "Cancel", send: "Send" },
-  fr: { message: "Envoyer cet élément à un appareil qui n'a pas prouvé qu'il utilise ta clé ?", device: "Appareil", item: "Élément", cancel: "Annuler", send: "Envoyer" },
-  es: { message: "¿Enviar este elemento a un dispositivo que no ha demostrado usar tu clave?", device: "Dispositivo", item: "Elemento", cancel: "Cancelar", send: "Enviar" },
-  de: { message: "Dieses Element an ein Gerät senden, das nicht nachgewiesen hat, dass es deinen Schlüssel verwendet?", device: "Gerät", item: "Element", cancel: "Abbrechen", send: "Senden" },
-  it: { message: "Inviare questo elemento a un dispositivo che non ha dimostrato di usare la tua chiave?", device: "Dispositivo", item: "Elemento", cancel: "Annulla", send: "Invia" },
-  pt: { message: "Enviar este item para um dispositivo que não provou usar a sua chave?", device: "Dispositivo", item: "Item", cancel: "Cancelar", send: "Enviar" },
-  nl: { message: "Dit item naar een apparaat sturen dat niet heeft bewezen dat het je sleutel gebruikt?", device: "Apparaat", item: "Item", cancel: "Annuleren", send: "Versturen" },
-  pl: { message: "Wysłać ten element do urządzenia, które nie udowodniło, że używa Twojego klucza?", device: "Urządzenie", item: "Element", cancel: "Anuluj", send: "Wyślij" },
-  tr: { message: "Bu öğe, anahtarını kullandığını kanıtlamamış bir cihaza gönderilsin mi?", device: "Cihaz", item: "Öğe", cancel: "İptal", send: "Gönder" },
-  ru: { message: "Отправить этот элемент на устройство, которое не подтвердило, что использует ваш ключ?", device: "Устройство", item: "Элемент", cancel: "Отмена", send: "Отправить" },
-  ar: { message: "هل تريد إرسال هذا العنصر إلى جهاز لم يُثبت أنه يستخدم مفتاحك؟", device: "الجهاز", item: "العنصر", cancel: "إلغاء", send: "إرسال" },
-  sv: { message: "Skicka det här objektet till en enhet som inte har bevisat att den använder din nyckel?", device: "Enhet", item: "Objekt", cancel: "Avbryt", send: "Skicka" },
-  ja: { message: "あなたのキーを使っていることを証明していないデバイスにこのアイテムを送信しますか？", device: "デバイス", item: "アイテム", cancel: "キャンセル", send: "送信" },
-  ko: { message: "키를 사용한다는 것을 증명하지 않은 기기로 이 항목을 보낼까요?", device: "기기", item: "항목", cancel: "취소", send: "보내기" },
-  zh: { message: "要将此项目发送到未证明使用你的密钥的设备吗？", device: "设备", item: "项目", cancel: "取消", send: "发送" },
-};
-
-/** Dialog options before sending to an unproven peer (exported for the tests). */
-function buildSendConfirmDialogOptions(peer = {}, item = {}, lang = "en") {
-  const code = String(lang || "").toLowerCase().slice(0, 2);
-  const s = SEND_CONFIRM_I18N[code] || SEND_CONFIRM_I18N.en;
-  const name = String(peer.deviceName || "").slice(0, 64);
-  const ip = String(peer.ip || "?");
-  const what = String(item.title || item.fileName || item.kind || "").slice(0, 120);
-  return {
-    type: "warning",
-    title: "Kaona Clipboard",
-    message: s.message,
-    detail: [`${s.device} : ${name && name !== ip ? `${name} (${ip})` : ip}`, what ? `${s.item} : ${what}` : ""]
-      .filter(Boolean)
-      .join("\n"),
-    buttons: [s.cancel, s.send],
-    defaultId: 0,
-    cancelId: 0,
-    noLink: true,
-  };
-}
-
 /** What the renderer may see of an item: no local paths, no internal URLs. */
 function toRendererItem(item) {
   if (!item || typeof item !== "object") return null;
@@ -150,19 +111,6 @@ function toRendererItem(item) {
   };
 }
 
-/** Keeps only the peer fields the renderer needs to show and pick a device. The address is shown
- * but never comes back: the renderer still names a peer by its discovery id only. */
-function toRendererPeer(peer) {
-  return {
-    id: String(peer.id || ""),
-    deviceName: String(peer.deviceName || ""),
-    platform: String(peer.platform || ""),
-    ip: String(peer.ip || ""),
-    // "Same key" only after a challenge-response (kaona-clipboard.cjs, verifyLanPeer).
-    sameKaonaId: Boolean(peer.proven && peer.sameKaonaId),
-  };
-}
-
 /** Short fingerprint of a relay sync key: the first 8 hex digits of its SHA-256, "ABCD-1234".
  * The phones show the same one, so the user can match them. Never the key itself. */
 function syncKeyFingerprint(key) {
@@ -172,9 +120,8 @@ function syncKeyFingerprint(key) {
   return `${h.slice(0, 4)}-${h.slice(4)}`;
 }
 
-/** Finds a peer by id among the peers the UDP discovery currently sees. */
 /**
- * Where Kaona Flow's relay tokens come from: its Kaona ID session lives in the engine,
+ * Where Kaona Flow's relay tokens come from (lot G2): its Kaona ID session lives in the engine,
  * which asks kaona-api for the token (POST /api/kaona-id/relay-token, engine/sync/clipboard_relay.py)
  * and hands back that token only, never the session. `requestEngine()` resolves to the engine's
  * answer ({ ok, json() }). The source answers as kaona-clipboard.cjs expects: { token, expiresAt },
@@ -207,12 +154,6 @@ function engineRelayTokenSource({ requestEngine, isStrictLocal }) {
   };
 }
 
-function findDiscoveredPeer(peers, peerId) {
-  const id = String(peerId || "");
-  if (!id) return null;
-  return (Array.isArray(peers) ? peers : []).find((p) => p && p.id === id) || null;
-}
-
 function createClipboardHub({
   app,
   ipcMain,
@@ -229,6 +170,9 @@ function createClipboardHub({
   broadcast,
   refreshMs = 10000,
   strictLocalTtlMs = STRICT_LOCAL_TTL_MS,
+  // kaona-lan glue (flow-lan.cjs); the tests pass their own addresses
+  createLan = createFlowLan,
+  lanOptions = {},
 }) {
   const userDataDir = app.getPath("userData");
   const settingsPath = path.join(userDataDir, "kaona-clipboard.json");
@@ -237,7 +181,6 @@ function createClipboardHub({
 
   let settings = {
     lanHubEnabled: false,
-    broadcastDeviceName: false,
     defaultExpiry: "7d",
     syncKey: "",
   };
@@ -271,7 +214,6 @@ function createClipboardHub({
     const raw = readSettingsFile();
     settings = {
       lanHubEnabled: raw.lanHubEnabled === true,
-      broadcastDeviceName: raw.broadcastDeviceName === true,
       defaultExpiry: EXPIRIES.includes(raw.defaultExpiry) ? raw.defaultExpiry : "7d",
       syncKey: typeof raw.syncKey === "string" ? raw.syncKey : "",
     };
@@ -315,25 +257,53 @@ function createClipboardHub({
       kaonaId: undefined,
       // 100% Local: no sync key means no relay upload, no relay polling, no phone pairing link.
       syncKey: strict ? "" : syncKeyPlain,
-      broadcastDeviceName: settings.broadcastDeviceName === true,
-      confirmIncomingLanItem,
     };
   }
 
+  /** An item from a paired computer: the person decides (refused after 60 s by flow-lan.cjs). */
   async function confirmIncomingLanItem(info = {}) {
-    const ac = new AbortController();
-    const timer = setTimeout(() => ac.abort(), 60000);
     try {
       const parent = getParentWindow();
-      const opts = buildConfirmDialogOptions(info, getUiLanguage(), ac.signal);
+      const opts = buildConfirmDialogOptions(info, getUiLanguage(), info.signal);
       const { response } = parent ? await dialog.showMessageBox(parent, opts) : await dialog.showMessageBox(opts);
       return response === 1;
     } catch {
       return false;
-    } finally {
-      clearTimeout(timer);
     }
   }
+
+  /** Accepted items enter the store like the ones made here (100% Local: no relay copy). */
+  async function addReceivedItems({ files, text, peer }) {
+    const deps = await buildDeps();
+    const deviceName = String((peer && peer.nickname) || "").slice(0, 64) || undefined;
+    const added = [];
+    if (typeof text === "string") {
+      const res = await kaonaClipboard.addClipboardItem({ kind: "text", text, expiresIn: settings.defaultExpiry, copyLink: false, deviceName }, deps);
+      if (res?.ok) added.push(res.item);
+    }
+    for (const filePath of files || []) {
+      try {
+        const kind = PICKED_IMAGE_EXTS.has(path.extname(filePath).toLowerCase()) ? "image" : "file";
+        const res = await kaonaClipboard.addClipboardItem({ filePath, kind, expiresIn: settings.defaultExpiry, copyLink: false, deviceName }, deps);
+        if (res?.ok) added.push(res.item);
+      } catch {}
+    }
+    if (!added.length) return;
+    notifyUpdated();
+    notifyReceived(added[0], added.length);
+  }
+
+  const lan = createLan({
+    app,
+    dialog,
+    clipboard,
+    safeStorage,
+    getParentWindow,
+    getUiLanguage,
+    confirmIncoming: confirmIncomingLanItem,
+    onReceived: addReceivedItems,
+    ...lanOptions,
+  });
 
   function listItems() {
     return kaonaClipboard.loadItems(userDataDir).map(toRendererItem).filter(Boolean);
@@ -372,13 +342,15 @@ function createClipboardHub({
     });
     hubRunning = true;
     if (!refreshTimer) refreshTimer = setInterval(refreshHubDeps, refreshMs);
+    await lan.start().catch(() => {});
   }
 
-  function stopHub() {
+  async function stopHub() {
     if (refreshTimer) {
       clearInterval(refreshTimer);
       refreshTimer = null;
     }
+    await lan.stop().catch(() => {});
     if (!hubRunning) return;
     kaonaClipboard.stopLanHub();
     hubRunning = false;
@@ -408,14 +380,27 @@ function createClipboardHub({
         qrSvg: info.qrSvg,
         iphoneHubUrl: strict ? "" : info.iphoneHubUrl,
         iphoneQrSvg: strict ? "" : info.iphoneQrSvg,
-        peers: (info.peers || []).map(toRendererPeer),
       };
     }
+    const devices = await lan.status();
     return {
       ok: true,
       lanHubEnabled: settings.lanHubEnabled,
       hubRunning,
-      broadcastDeviceName: settings.broadcastDeviceName,
+      devices: {
+        listening: devices.listening,
+        addresses: devices.addresses,
+        shortId: devices.shortId,
+        persistent: devices.persistent,
+        pairing: devices.pairing
+          ? {
+              mode: devices.pairing.mode,
+              expiresAt: devices.pairing.expiresAt,
+              qrSvg: devices.pairing.uri ? kaonaClipboard.getQrForUrl(devices.pairing.uri).svg : "",
+            }
+          : null,
+        peers: devices.peers,
+      },
       defaultExpiry: settings.defaultExpiry,
       strictLocal: strict,
       syncKeyLocked,
@@ -440,13 +425,7 @@ function createClipboardHub({
       settings.lanHubEnabled = enabled === true;
       await saveSettings();
       if (settings.lanHubEnabled) await startHub();
-      else stopHub();
-      return getState();
-    });
-
-    handle("kaona-flow:clipboard-set-broadcast-name", async (_e, enabled) => {
-      settings.broadcastDeviceName = enabled === true;
-      await saveSettings();
+      else await stopHub();
       return getState();
     });
 
@@ -526,25 +505,40 @@ function createClipboardHub({
       return { ok: await copyLinkIfLive(item) };
     });
 
+    // Only a paired computer, named by its id; the item is read here, never named by the renderer.
     handle("kaona-flow:clipboard-send-peer", async (_e, payload = {}) => {
       const itemId = payload && payload.itemId;
       if (!hubRunning || !isId(itemId)) return { ok: false, error: "hub-off" };
-      const info = kaonaClipboard.getLanHubInfo(await buildDeps());
-      const peer = findDiscoveredPeer(info.peers, payload.peerId);
-      if (!peer) return { ok: false, error: "unknown-peer" };
-      if (!(peer.proven && peer.sameKaonaId)) {
-        // No proof of the same key: the user confirms, seeing the peer's address.
-        const item = kaonaClipboard.loadItems(userDataDir).find((x) => x.id === itemId) || {};
-        const opts = buildSendConfirmDialogOptions(peer, item, getUiLanguage());
-        const parent = getParentWindow();
-        let response = 0;
+      const item = kaonaClipboard.loadItems(userDataDir).find((x) => x.id === itemId);
+      if (!item || kaonaClipboard.isItemExpired(item)) return { ok: false, error: "missing" };
+      // a text item travels as text: its whole text is in its file of the store
+      let what = null;
+      if (item.kind === "text") {
+        let text = typeof item.textPreview === "string" ? item.textPreview : "";
         try {
-          ({ response } = parent ? await dialog.showMessageBox(parent, opts) : await dialog.showMessageBox(opts));
+          if (item.filePath && fs.statSync(item.filePath).size <= MAX_TEXT_CHARS * 4) text = fs.readFileSync(item.filePath, "utf8").slice(0, MAX_TEXT_CHARS);
         } catch {}
-        if (response !== 1) return { ok: false, canceled: true };
+        if (text) what = { text };
+      } else if (item.filePath && fs.existsSync(item.filePath)) {
+        what = { filePath: item.filePath };
       }
-      return kaonaClipboard.sendItemToLanPeer(itemId, peer.ip, peer.port, userDataDir);
+      if (!what) return { ok: false, error: "missing" };
+      return lan.sendItem(String(payload.peerId || ""), what);
     });
+
+    const lanCall = (fn) => async (...args) => {
+      try {
+        return await fn(...args);
+      } catch (err) {
+        return { ok: false, error: String((err && (err.code || err.message)) || err).slice(0, 80) };
+      }
+    };
+    handle("kaona-flow:clipboard-pair-start", lanCall((_e, mode) => lan.pairStart(mode === "code" ? "code" : "qr")));
+    handle("kaona-flow:clipboard-pair-cancel", lanCall(() => lan.pairCancel()));
+    handle("kaona-flow:clipboard-pair-copy", lanCall(() => lan.pairCopy()));
+    handle("kaona-flow:clipboard-pair-link", lanCall((_e, uri) => lan.pairWithUri(String(uri || "").slice(0, 1024))));
+    handle("kaona-flow:clipboard-pair-code", lanCall((_e, address) => lan.pairWithCode(String(address || "").slice(0, 64))));
+    handle("kaona-flow:clipboard-remove-device", lanCall((_e, peerId) => lan.revoke(String(peerId || "").slice(0, 128))));
 
     // Kaona ID signed out or another account (seen by the dashboard, src/adminMode.ts): the relay
     // token kept here belongs to the old account and is dropped. No argument: nothing about the account.
@@ -563,7 +557,9 @@ function createClipboardHub({
       await saveSettings();
       await refreshHubDeps();
       const state = await getState();
-      const pairingUrl = `${kaonaClipboard.PUBLIC_SHARE_DOMAIN}/clip#key=${encodeURIComponent(syncKeyPlain)}`;
+      const pairingUrl = kaonaClipboard.PUBLIC_SHARE_DOMAIN
+        ? `${kaonaClipboard.PUBLIC_SHARE_DOMAIN}/clip#key=${encodeURIComponent(syncKeyPlain)}`
+        : "";
       return {
         ...state,
         ok: true,
@@ -601,7 +597,12 @@ function createClipboardHub({
     }
   }
 
-  return { init, stop: stopHub, getState, confirmIncomingLanItem };
+  async function shutdown() {
+    await stopHub();
+    await lan.shutdown().catch(() => {});
+  }
+
+  return { init, stop: stopHub, shutdown, getState, confirmIncomingLanItem };
 }
 
 module.exports = {
@@ -609,10 +610,6 @@ module.exports = {
   engineRelayTokenSource,
   buildConfirmDialogOptions,
   toRendererItem,
-  toRendererPeer,
-  findDiscoveredPeer,
   syncKeyFingerprint,
-  buildSendConfirmDialogOptions,
   CONFIRM_I18N,
-  SEND_CONFIRM_I18N,
 };

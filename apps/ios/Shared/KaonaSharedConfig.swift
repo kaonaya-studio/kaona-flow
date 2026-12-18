@@ -589,8 +589,32 @@ public enum KaonaBugCategory: String, CaseIterable, Identifiable {
     public var id: String { rawValue }
 }
 
+// MARK: - Addresses of the online services
+//
+// Read from the target's Info.plist (KaonaApiHost, KaonaRelayHost), filled at build time from
+// Config/Kaona.xcconfig and the git-ignored Config/Kaona.local.xcconfig. The repository holds none.
+// A missing or invalid host is "": the feature that needs it is off, nothing is sent, nothing pairs.
+public enum KaonaServices {
+    /// Kaona ID account server (`https://host`), or "".
+    public static let apiBase = origin(host: Bundle.main.object(forInfoDictionaryKey: "KaonaApiHost") as? String)
+    /// Share relay and bug-report relay (`https://host`), or "".
+    public static let relayBase = origin(host: Bundle.main.object(forInfoDictionaryKey: "KaonaRelayHost") as? String)
+    /// Host of `relayBase`, or "".
+    public static var relayHost: String { relayBase.isEmpty ? "" : String(relayBase.dropFirst("https://".count)) }
+
+    /// `https://host` for a plain host name (letters, digits, dots, hyphens, at least one dot), else "".
+    public static func origin(host raw: String?) -> String {
+        let host = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard host.range(of: #"^[a-z0-9.-]+\.[a-z0-9-]+$"#, options: .regularExpression) != nil else { return "" }
+        return "https://" + host
+    }
+}
+
 public enum KaonaBugReportClient {
-    public static let relayEndpoint = URL(string: "https://os.lucasmoreau.fr/api/kaona-os/bug-report")!
+    /// The relay's bug-report endpoint, or nil when the build has no relay.
+    public static var relayEndpoint: URL? {
+        KaonaServices.relayBase.isEmpty ? nil : URL(string: KaonaServices.relayBase + "/api/kaona-os/bug-report")
+    }
 
     public static func submit(
         category: KaonaBugCategory,
@@ -604,7 +628,10 @@ public enum KaonaBugReportClient {
         guard trimmedMsg.count >= 8 else {
             throw NSError(domain: "KaonaBugReport", code: 400, userInfo: [NSLocalizedDescriptionKey: "Message too short (min 8 chars)."])
         }
-        var req = URLRequest(url: relayEndpoint)
+        guard let endpoint = relayEndpoint else {
+            throw NSError(domain: "KaonaBugReport", code: 503, userInfo: [NSLocalizedDescriptionKey: "Bug reports are not configured in this build."])
+        }
+        var req = URLRequest(url: endpoint)
         req.httpMethod = "POST"
         req.timeoutInterval = 10.0
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -630,7 +657,8 @@ public enum KaonaBugReportClient {
 public enum KaonaSharedConfig {
     public static let appGroupId = "group.fr.lucasmoreau.kaonaspeech"
     public static let keychainService = "fr.lucasmoreau.kaonaspeech.shared"
-    public static let kaonaApiBaseURL = "https://kaona-api.lucasmoreau.fr"
+    /// Kaona ID account server of the build, or "" (Kaona ID is then off).
+    public static var kaonaApiBaseURL: String { KaonaServices.apiBase }
 
     public static let darwinToggleRecord    = "fr.lucasmoreau.kaonaspeech.toggleRecording"
     public static let darwinStartRecord     = "fr.lucasmoreau.kaonaspeech.startRecording"
@@ -2909,7 +2937,7 @@ public enum KaonaGatewayPairingV3 {
         return !host.isEmpty && host.unicodeScalars.allSatisfy { allowed.contains($0) }
     }
 
-    /// Réseau local privé ou Tailscale (mêmes règles que le lien v2).
+    /// Réseau local privé ou VPN maillé (mêmes règles que le lien v2).
     public static func isPrivateOrTailscaleHost(_ rawHost: String) -> Bool {
         let host = rawHost.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if host.isEmpty { return false }
@@ -2925,7 +2953,7 @@ public enum KaonaGatewayPairingV3 {
             if a == 192 && b == 168 { return true } // 192.168.0.0/16
             if a == 127 { return true } // 127.0.0.0/8
             if a == 169 && b == 254 { return true } // 169.254.0.0/16
-            if a == 100 && (64...127).contains(b) { return true } // Tailscale 100.64.0.0/10
+            if a == 100 && (64...127).contains(b) { return true } // CGNAT 100.64.0.0/10
             return false
         }
         return false
@@ -3039,7 +3067,7 @@ public enum KaonaGatewayPairingV3 {
     }
 
     /// Enregistre l'inscription : secret et empreinte dans le trousseau partagé, base principale
-    /// `https://host:port`, repli Tailscale, ancien secret v1 effacé, PC activé.
+    /// `https://host:port`, repli VPN, ancien secret v1 effacé, PC activé.
     public static func apply(_ enrollment: Enrollment, link: Link) {
         // Adresses HTTPS d'abord : à aucun moment l'appairage v3 n'existe avec une base `http://`.
         KaonaSharedConfig.engineBaseURL = baseURL(host: link.host, port: link.port)
@@ -3064,26 +3092,35 @@ public enum KaonaGatewayPairingV3 {
 //
 // Same contract as the desktop (apps/desktop/electron/kaona-clipboard.cjs) and Android
 // (KaonaClipboard.kt). The desktop's Kaona Clipboard shows a QR code for
-// `https://os.lucasmoreau.fr/clip#key=<syncKey>`; the phone pairs by sharing (or pasting) that
+// `<relay>/clip#key=<syncKey>` (relay: KaonaServices.relayBase); the phone pairs by sharing (or pasting) that
 // link. What is then shared to Kaona Flow goes to `POST /api/kaona-clipboard/share` with the
 // `X-Kaona-Sync-Key` header, and the desktop imports it from the relay. LAN sending is v2.
 public enum KaonaClipboardRelay {
-    public static let shareEndpoint = URL(string: "https://os.lucasmoreau.fr/api/kaona-clipboard/share")!
+    /// The relay's share endpoint, or nil when the build has no relay (nothing is sent).
+    public static var shareEndpoint: URL? {
+        KaonaServices.relayBase.isEmpty ? nil : URL(string: KaonaServices.relayBase + "/api/kaona-clipboard/share")
+    }
     /// Largest file sent: the relay refuses (413) a file over its MAX_UPLOAD_MB, 20 MB by default,
     /// counted once decoded, as the desktop's RELAY_MAX_FILE_BYTES. A bigger one is refused here.
     public static let maxItemBytes = 20 * 1024 * 1024
     public static let maxItems = 10
     private static let keychainKey = "kaona_clipboard_sync_key_v1"
 
-    // A whole link on its own: one nested in another URL (`…?u=https://os…/clip#key=`) must not
-    // pair the phone with someone else's vault.
-    private static let pairingPattern =
-        #"(?:^|\s)https://(?:os|kaona)\.lucasmoreau\.fr/clip/?(?:\?[^#\s]*)?#key=([A-Za-z0-9%_.~-]+)(?=\s|$)"#
+    // A whole link on the relay's host on its own: one nested in another URL
+    // (`…?u=https://<relay>/clip#key=`) must not pair the phone with someone else's vault.
+    // Nil when the build has no relay: nothing pairs.
+    private static var pairingPattern: String? {
+        let host = KaonaServices.relayHost
+        guard !host.isEmpty else { return nil }
+        return #"(?:^|\s)https://"# + NSRegularExpression.escapedPattern(for: host)
+            + #"/clip/?(?:\?[^#\s]*)?#key=([A-Za-z0-9%_.~-]+)(?=\s|$)"#
+    }
     private static let keyPattern = #"^[A-Za-z0-9_-]{12,128}$"#
 
     public static func parsePairingKey(_ text: String?) -> String? {
         guard let text = text,
-              let re = try? NSRegularExpression(pattern: pairingPattern),
+              let pattern = pairingPattern,
+              let re = try? NSRegularExpression(pattern: pattern),
               let m = re.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
               let r = Range(m.range(at: 1), in: text),
               let key = String(text[r]).removingPercentEncoding?.trimmingCharacters(in: .whitespaces),
@@ -3180,7 +3217,8 @@ public enum KaonaClipboardRelay {
         ) else {
             return "json"
         }
-        var req = URLRequest(url: shareEndpoint, timeoutInterval: 30)
+        guard let endpoint = shareEndpoint else { return "service not configured" }
+        var req = URLRequest(url: endpoint, timeoutInterval: 30)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.setValue(syncKey, forHTTPHeaderField: "X-Kaona-Sync-Key")
@@ -3207,7 +3245,7 @@ public enum KaonaClipboardRelay {
     private static let strings: [String: [String: String]] = [
         "en": ["desc": "Send what you share from this iPhone to your computers. On the computer, open Kaona Clipboard, turn on the hub and scan the relay QR code with the Camera, then share the link to Kaona Flow (or paste it here).",
                "paired": "✓ Paired with your computers", "not_paired": "Not paired",
-               "paste_hint": "Pairing link (https://os.lucasmoreau.fr/clip#key=…)",
+               "paste_hint": "Pairing link (…/clip#key=…)",
                "pair_btn": "Pair", "unpair_btn": "Unpair", "pair_ok": "Kaona Clipboard paired",
                "pair_invalid": "This is not a Kaona Clipboard pairing link",
                "pair_confirm": "Pair this iPhone with the computer that showed this link? What you send to Kaona Clipboard will then go to it.",
@@ -3217,7 +3255,7 @@ public enum KaonaClipboardRelay {
                "too_big": "Too large (max 20 MB)", "nothing": "Nothing to send."],
         "fr": ["desc": "Envoie vers tes ordinateurs ce que tu partages depuis cet iPhone. Sur l'ordinateur, ouvre Kaona Clipboard, allume le hub et scanne le QR code du relais avec l'Appareil photo, puis partage le lien vers Kaona Flow (ou colle-le ici).",
                "paired": "✓ Appairé avec tes ordinateurs", "not_paired": "Non appairé",
-               "paste_hint": "Lien d'appairage (https://os.lucasmoreau.fr/clip#key=…)",
+               "paste_hint": "Lien d'appairage (…/clip#key=…)",
                "pair_btn": "Appairer", "unpair_btn": "Désappairer", "pair_ok": "Kaona Clipboard appairé",
                "pair_invalid": "Ce n'est pas un lien d'appairage Kaona Clipboard",
                "pair_confirm": "Appairer cet iPhone avec l'ordinateur qui a affiché ce lien ? Ce que tu envoies à Kaona Clipboard ira ensuite vers lui.",
@@ -3227,7 +3265,7 @@ public enum KaonaClipboardRelay {
                "too_big": "Trop lourd (20 Mo max)", "nothing": "Rien à envoyer."],
         "es": ["desc": "Envía a tus ordenadores lo que compartes desde este iPhone. En el ordenador, abre Kaona Clipboard, activa el hub y escanea el código QR del relé con la Cámara; luego comparte el enlace con Kaona Flow (o pégalo aquí).",
                "paired": "✓ Vinculado con tus ordenadores", "not_paired": "Sin vincular",
-               "paste_hint": "Enlace de vinculación (https://os.lucasmoreau.fr/clip#key=…)",
+               "paste_hint": "Enlace de vinculación (…/clip#key=…)",
                "pair_btn": "Vincular", "unpair_btn": "Desvincular", "pair_ok": "Kaona Clipboard vinculado",
                "pair_invalid": "No es un enlace de vinculación de Kaona Clipboard",
                "pair_confirm": "¿Vincular este iPhone con el ordenador que mostró este enlace? Lo que envíes a Kaona Clipboard irá a él.",
@@ -3237,7 +3275,7 @@ public enum KaonaClipboardRelay {
                "too_big": "Demasiado grande (máx. 20 MB)", "nothing": "Nada que enviar."],
         "de": ["desc": "Sende, was du von diesem iPhone teilst, an deine Computer. Öffne am Computer Kaona Clipboard, schalte den Hub ein und scanne den Relay-QR-Code mit der Kamera; teile den Link dann mit Kaona Flow (oder füge ihn hier ein).",
                "paired": "✓ Mit deinen Computern gekoppelt", "not_paired": "Nicht gekoppelt",
-               "paste_hint": "Kopplungslink (https://os.lucasmoreau.fr/clip#key=…)",
+               "paste_hint": "Kopplungslink (…/clip#key=…)",
                "pair_btn": "Koppeln", "unpair_btn": "Entkoppeln", "pair_ok": "Kaona Clipboard gekoppelt",
                "pair_invalid": "Das ist kein Kaona-Clipboard-Kopplungslink",
                "pair_confirm": "Dieses iPhone mit dem Computer koppeln, der diesen Link angezeigt hat? Was du an Kaona Clipboard sendest, geht dann dorthin.",
@@ -3247,7 +3285,7 @@ public enum KaonaClipboardRelay {
                "too_big": "Zu groß (max. 20 MB)", "nothing": "Nichts zu senden."],
         "it": ["desc": "Invia ai tuoi computer ciò che condividi da questo iPhone. Sul computer apri Kaona Clipboard, attiva l'hub e scansiona il codice QR del relay con la Fotocamera, poi condividi il link con Kaona Flow (o incollalo qui).",
                "paired": "✓ Associato ai tuoi computer", "not_paired": "Non associato",
-               "paste_hint": "Link di associazione (https://os.lucasmoreau.fr/clip#key=…)",
+               "paste_hint": "Link di associazione (…/clip#key=…)",
                "pair_btn": "Associa", "unpair_btn": "Dissocia", "pair_ok": "Kaona Clipboard associato",
                "pair_invalid": "Non è un link di associazione di Kaona Clipboard",
                "pair_confirm": "Associare questo iPhone al computer che ha mostrato questo link? Ciò che invii a Kaona Clipboard andrà lì.",
@@ -3257,7 +3295,7 @@ public enum KaonaClipboardRelay {
                "too_big": "Troppo grande (max 20 MB)", "nothing": "Niente da inviare."],
         "pt": ["desc": "Envia para os teus computadores o que partilhas a partir deste iPhone. No computador, abre o Kaona Clipboard, liga o hub e lê o código QR do relé com a Câmara; depois partilha a ligação com o Kaona Flow (ou cola-a aqui).",
                "paired": "✓ Emparelhado com os teus computadores", "not_paired": "Não emparelhado",
-               "paste_hint": "Ligação de emparelhamento (https://os.lucasmoreau.fr/clip#key=…)",
+               "paste_hint": "Ligação de emparelhamento (…/clip#key=…)",
                "pair_btn": "Emparelhar", "unpair_btn": "Desemparelhar", "pair_ok": "Kaona Clipboard emparelhado",
                "pair_invalid": "Não é uma ligação de emparelhamento do Kaona Clipboard",
                "pair_confirm": "Emparelhar este iPhone com o computador que mostrou esta ligação? O que enviares para o Kaona Clipboard irá para ele.",
@@ -3267,7 +3305,7 @@ public enum KaonaClipboardRelay {
                "too_big": "Demasiado grande (máx. 20 MB)", "nothing": "Nada para enviar."],
         "nl": ["desc": "Stuur wat je vanaf deze iPhone deelt naar je computers. Open op de computer Kaona Clipboard, zet de hub aan en scan de relay-QR-code met de Camera; deel de link daarna met Kaona Flow (of plak hem hier).",
                "paired": "✓ Gekoppeld met je computers", "not_paired": "Niet gekoppeld",
-               "paste_hint": "Koppelingslink (https://os.lucasmoreau.fr/clip#key=…)",
+               "paste_hint": "Koppelingslink (…/clip#key=…)",
                "pair_btn": "Koppelen", "unpair_btn": "Ontkoppelen", "pair_ok": "Kaona Clipboard gekoppeld",
                "pair_invalid": "Dit is geen Kaona Clipboard-koppelingslink",
                "pair_confirm": "Deze iPhone koppelen met de computer die deze link toonde? Wat je naar Kaona Clipboard stuurt, gaat dan daarheen.",
@@ -3277,7 +3315,7 @@ public enum KaonaClipboardRelay {
                "too_big": "Te groot (max. 20 MB)", "nothing": "Niets te versturen."],
         "pl": ["desc": "Wysyłaj na swoje komputery to, co udostępniasz z tego iPhone'a. Na komputerze otwórz Kaona Clipboard, włącz hub i zeskanuj Aparatem kod QR przekaźnika, a potem udostępnij link do Kaona Flow (lub wklej go tutaj).",
                "paired": "✓ Sparowano z twoimi komputerami", "not_paired": "Nie sparowano",
-               "paste_hint": "Link parowania (https://os.lucasmoreau.fr/clip#key=…)",
+               "paste_hint": "Link parowania (…/clip#key=…)",
                "pair_btn": "Sparuj", "unpair_btn": "Rozłącz", "pair_ok": "Kaona Clipboard sparowany",
                "pair_invalid": "To nie jest link parowania Kaona Clipboard",
                "pair_confirm": "Sparować tego iPhone'a z komputerem, który pokazał ten link? To, co wyślesz do Kaona Clipboard, trafi do niego.",
@@ -3287,7 +3325,7 @@ public enum KaonaClipboardRelay {
                "too_big": "Za duży (maks. 20 MB)", "nothing": "Nic do wysłania."],
         "tr": ["desc": "Bu iPhone'dan paylaştıklarını bilgisayarlarına gönder. Bilgisayarda Kaona Clipboard'u aç, hub'ı aç ve röle QR kodunu Kamera ile tara; ardından bağlantıyı Kaona Flow ile paylaş (ya da buraya yapıştır).",
                "paired": "✓ Bilgisayarlarınla eşlendi", "not_paired": "Eşlenmedi",
-               "paste_hint": "Eşleme bağlantısı (https://os.lucasmoreau.fr/clip#key=…)",
+               "paste_hint": "Eşleme bağlantısı (…/clip#key=…)",
                "pair_btn": "Eşle", "unpair_btn": "Eşlemeyi kaldır", "pair_ok": "Kaona Clipboard eşlendi",
                "pair_invalid": "Bu bir Kaona Clipboard eşleme bağlantısı değil",
                "pair_confirm": "Bu iPhone, bu bağlantıyı gösteren bilgisayarla eşlensin mi? Kaona Clipboard'a gönderdiklerin oraya gider.",
@@ -3297,7 +3335,7 @@ public enum KaonaClipboardRelay {
                "too_big": "Çok büyük (en fazla 20 MB)", "nothing": "Gönderilecek bir şey yok."],
         "ru": ["desc": "Отправляйте на свои компьютеры то, чем делитесь с этого iPhone. На компьютере откройте Kaona Clipboard, включите хаб и отсканируйте Камерой QR-код ретранслятора, затем поделитесь ссылкой с Kaona Flow (или вставьте её здесь).",
                "paired": "✓ Связано с вашими компьютерами", "not_paired": "Не связано",
-               "paste_hint": "Ссылка для связывания (https://os.lucasmoreau.fr/clip#key=…)",
+               "paste_hint": "Ссылка для связывания (…/clip#key=…)",
                "pair_btn": "Связать", "unpair_btn": "Отвязать", "pair_ok": "Kaona Clipboard связан",
                "pair_invalid": "Это не ссылка для связывания Kaona Clipboard",
                "pair_confirm": "Связать этот iPhone с компьютером, показавшим эту ссылку? То, что вы отправите в Kaona Clipboard, попадёт туда.",
@@ -3307,7 +3345,7 @@ public enum KaonaClipboardRelay {
                "too_big": "Слишком большой (макс. 20 МБ)", "nothing": "Нечего отправлять."],
         "ar": ["desc": "أرسل إلى حواسيبك ما تشاركه من هذا الـ iPhone. على الحاسوب، افتح Kaona Clipboard وشغّل المحور وامسح رمز QR الخاص بالمرحّل بالكاميرا، ثم شارك الرابط مع Kaona Flow (أو الصقه هنا).",
                "paired": "✓ مقترن بحواسيبك", "not_paired": "غير مقترن",
-               "paste_hint": "رابط الاقتران (https://os.lucasmoreau.fr/clip#key=…)",
+               "paste_hint": "رابط الاقتران (…/clip#key=…)",
                "pair_btn": "اقتران", "unpair_btn": "إلغاء الاقتران", "pair_ok": "تم اقتران Kaona Clipboard",
                "pair_invalid": "هذا ليس رابط اقتران Kaona Clipboard",
                "pair_confirm": "هل تريد اقتران هذا الـ iPhone بالحاسوب الذي عرض هذا الرابط؟ ما ترسله إلى Kaona Clipboard سيذهب إليه.",
@@ -3317,7 +3355,7 @@ public enum KaonaClipboardRelay {
                "too_big": "كبير جدًا (20 ميغابايت كحد أقصى)", "nothing": "لا شيء للإرسال."],
         "sv": ["desc": "Skicka det du delar från den här iPhonen till dina datorer. Öppna Kaona Clipboard på datorn, slå på hubben och skanna reläets QR-kod med Kameran; dela sedan länken till Kaona Flow (eller klistra in den här).",
                "paired": "✓ Kopplad till dina datorer", "not_paired": "Inte kopplad",
-               "paste_hint": "Kopplingslänk (https://os.lucasmoreau.fr/clip#key=…)",
+               "paste_hint": "Kopplingslänk (…/clip#key=…)",
                "pair_btn": "Koppla", "unpair_btn": "Koppla från", "pair_ok": "Kaona Clipboard kopplad",
                "pair_invalid": "Det här är ingen kopplingslänk för Kaona Clipboard",
                "pair_confirm": "Koppla den här iPhonen till datorn som visade länken? Det du skickar till Kaona Clipboard hamnar då där.",
@@ -3327,7 +3365,7 @@ public enum KaonaClipboardRelay {
                "too_big": "För stor (max 20 MB)", "nothing": "Inget att skicka."],
         "ja": ["desc": "この iPhone から共有したものをパソコンに送ります。パソコンで Kaona Clipboard を開いてハブをオンにし、リレーの QR コードをカメラで読み取ってから、そのリンクを Kaona Flow に共有します（またはここに貼り付けます）。",
                "paired": "✓ パソコンとペアリング済み", "not_paired": "未ペアリング",
-               "paste_hint": "ペアリングリンク (https://os.lucasmoreau.fr/clip#key=…)",
+               "paste_hint": "ペアリングリンク (…/clip#key=…)",
                "pair_btn": "ペアリング", "unpair_btn": "ペアリング解除", "pair_ok": "Kaona Clipboard をペアリングしました",
                "pair_invalid": "Kaona Clipboard のペアリングリンクではありません",
                "pair_confirm": "このリンクを表示したパソコンとこの iPhone をペアリングしますか？Kaona Clipboard に送ったものはそのパソコンに届きます。",
@@ -3337,7 +3375,7 @@ public enum KaonaClipboardRelay {
                "too_big": "大きすぎます (最大 20 MB)", "nothing": "送信するものがありません。"],
         "ko": ["desc": "이 iPhone에서 공유한 항목을 컴퓨터로 보냅니다. 컴퓨터에서 Kaona Clipboard를 열고 허브를 켠 뒤 카메라로 릴레이 QR 코드를 스캔하고, 그 링크를 Kaona Flow로 공유하세요(또는 여기에 붙여넣기).",
                "paired": "✓ 컴퓨터와 페어링됨", "not_paired": "페어링되지 않음",
-               "paste_hint": "페어링 링크 (https://os.lucasmoreau.fr/clip#key=…)",
+               "paste_hint": "페어링 링크 (…/clip#key=…)",
                "pair_btn": "페어링", "unpair_btn": "페어링 해제", "pair_ok": "Kaona Clipboard 페어링됨",
                "pair_invalid": "Kaona Clipboard 페어링 링크가 아닙니다",
                "pair_confirm": "이 링크를 표시한 컴퓨터와 이 iPhone을 페어링할까요? Kaona Clipboard로 보낸 항목은 그 컴퓨터로 전송됩니다.",
@@ -3347,7 +3385,7 @@ public enum KaonaClipboardRelay {
                "too_big": "너무 큼 (최대 20MB)", "nothing": "보낼 항목이 없습니다."],
         "zh": ["desc": "把你从这部 iPhone 分享的内容发送到你的电脑。在电脑上打开 Kaona Clipboard，开启中心，用相机扫描中继二维码，然后把链接分享给 Kaona Flow（或粘贴到这里）。",
                "paired": "✓ 已与你的电脑配对", "not_paired": "未配对",
-               "paste_hint": "配对链接 (https://os.lucasmoreau.fr/clip#key=…)",
+               "paste_hint": "配对链接 (…/clip#key=…)",
                "pair_btn": "配对", "unpair_btn": "取消配对", "pair_ok": "Kaona Clipboard 已配对",
                "pair_invalid": "这不是 Kaona Clipboard 配对链接",
                "pair_confirm": "要将这部 iPhone 与显示此链接的电脑配对吗？之后你发送到 Kaona Clipboard 的内容会进入那台电脑。",

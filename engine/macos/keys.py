@@ -15,6 +15,7 @@ MAC_TO_VK: Dict[int, int] = {
     56: 0xA0, 60: 0xA1,   # left / right Shift
     58: 0xA4, 61: 0xA5,   # left / right Option (Alt)
     55: 0x5B, 54: 0x5C,   # left / right Command (Win)
+    63: 0xE8,             # Fn / Globe
     53: 0x1B, 49: 0x20, 36: 0x0D, 48: 0x09, 51: 0x08,
     123: 0x25, 124: 0x27, 125: 0x28, 126: 0x26,
     # Letters (ANSI positions)
@@ -39,6 +40,7 @@ MODIFIER_BITS: Dict[int, int] = {
     56: 0x00000002, 60: 0x00000004,
     58: 0x00000020, 61: 0x00000040,
     55: 0x00000008, 54: 0x00000010,
+    63: 0x00800000,       # NX_SECONDARYFNMASK
 }
 
 KEY_V = 9

@@ -1,8 +1,6 @@
 """Textes des App Intents de Kaona Flow iPhone : jamais « Apple » ni « Siri ».
 
-Le 04/12, App Store Connect a refusé le build 44 (ITMS-90626) : la description d'un App Intent
-contenait « via Apple Vision OCR ». Apple refuse ces deux mots dans les titres, descriptions,
-paramètres et raccourcis des App Intents.
+Apple refuse ces deux mots dans les titres, descriptions, paramètres et raccourcis des App Intents.
 """
 
 import re

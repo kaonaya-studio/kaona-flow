@@ -3,7 +3,7 @@
 Generates a complete, clean Xcode 15/16/27 project (`KaonaSpeech.xcodeproj/project.pbxproj`)
 for Kaona Speech iOS v3.7.0 (Build 28) containing:
   1. `KaonaSpeechApp` (iOS Main App with FlowAudioDaemon + Translate/Camera Lens + Conference Mode + Dis Kaona Agent + Local A18 Pro Models + Continuity Mic + Dynamic Island)
-  2. `KaonaSpeechKeyboard` (French AZERTY keyboard + Smart Reply + glide typing)
+  2. `KaonaSpeechKeyboard` (French AZERTY Keyboard + Smart Reply + QuickPath Glide)
   3. `KaonaSpeechWidgets` (Dynamic Island Live Activity + Lock/Home Widgets + iOS 18 Control Center Controls)
   4. `KaonaSpeechShareExtension` (WhatsApp / Telegram / Instagram / Mail / Files Voice Message Transcriber & Summarizer)
   5. `KaonaSpeechWatch` (Standalone watchOS 10+ Companion App)
@@ -200,6 +200,7 @@ pbxproj = """// !$*UTF8*$!
 		F1000018 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = KaonaSpeechShareExtension/Info.plist; sourceTree = "<group>"; };
 		F1000019 /* KaonaSpeechWatchApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KaonaSpeechWatch/KaonaSpeechWatchApp.swift; sourceTree = "<group>"; };
 		F1000020 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = KaonaSpeechWatch/Info.plist; sourceTree = "<group>"; };
+		F1000099 /* Kaona.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config/Kaona.xcconfig; sourceTree = "<group>"; };
 		F1000021 /* KaonaAssistantAgent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KaonaSpeechApp/KaonaAssistantAgent.swift; sourceTree = "<group>"; };
 		F1000022 /* KaonaTranslateStudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KaonaSpeechApp/KaonaTranslateStudio.swift; sourceTree = "<group>"; };
 		F1000036 /* KaonaOfflineTranslation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KaonaSpeechApp/KaonaOfflineTranslation.swift; sourceTree = "<group>"; };
@@ -300,6 +301,7 @@ pbxproj = """// !$*UTF8*$!
 				F1000016 /* Info.plist */,
 				F1000018 /* Info.plist */,
 				F1000020 /* Info.plist */,
+				F1000099 /* Kaona.xcconfig */,
 				F1000032 /* PrivacyInfo.xcprivacy */,
 				F1000033 /* PrivacyInfo.xcprivacy */,
 				F1000034 /* PrivacyInfo.xcprivacy */,
@@ -611,6 +613,7 @@ pbxproj = """// !$*UTF8*$!
 /* Begin XCBuildConfiguration section */
 		BC100000 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = F1000099 /* Kaona.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ENABLE_MODULES = YES;
@@ -623,6 +626,7 @@ pbxproj = """// !$*UTF8*$!
 		};
 		BC100001 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = F1000099 /* Kaona.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ENABLE_MODULES = YES;
@@ -921,11 +925,6 @@ pbxproj = """// !$*UTF8*$!
 	rootObject = R1000001 /* Project object */;
 }
 """
-
-# A local, git-ignored copy in apps/ios/Private/ replaces the public version of these two files.
-for _name in ("KaonaPogoSearchCatalog.swift", "KaonaPogoVectorIcons.swift"):
-    if (ROOT / "Private" / _name).is_file():
-        pbxproj = pbxproj.replace(f"path = Shared/{_name};", f"path = Private/{_name};")
 
 XCODEPROJ.joinpath("project.pbxproj").write_text(pbxproj, encoding="utf-8")
 print(f"Generated {XCODEPROJ}")

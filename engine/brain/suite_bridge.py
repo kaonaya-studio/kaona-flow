@@ -66,7 +66,6 @@ class KaonaSuiteBridgeManager:
             "token": token,
             "capabilities": [
                 "asr_transcribe",
-                "subtitles_srt_vtt_ass",
                 "neural_tts_gpu",
                 "deterministic_polish",
                 "vram_governor",
@@ -74,7 +73,6 @@ class KaonaSuiteBridgeManager:
             "endpoints": {
                 "status": "/api/suite/status",
                 "transcribe": "/api/suite/transcribe",
-                "subtitles": "/api/suite/subtitles",
                 "tts": "/api/suite/tts",
                 "vram_release": "/api/suite/vram/release",
             },

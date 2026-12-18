@@ -158,7 +158,7 @@ class NoSecureStoreTests(_Base):
         self.assertEqual(self._revoked(), [SESSION])
         self.assertIsNone(self.sync._get("token"))
 
-    def test_token_row_in_sqlite_is_moved_out(self):
+    def test_legacy_plaintext_in_sqlite_is_removed(self):
         self._legacy_sqlite_token(OLD)
         self.assertEqual(self.sync._get("token"), OLD)
         self.assertIsNone(self._sqlite_token())
@@ -177,7 +177,7 @@ class NoSecureStoreTests(_Base):
 
 
 class MigrationWriteFailureTests(_Base):
-    def test_token_leaves_sqlite_even_when_the_file_cannot_be_written(self):
+    def test_plaintext_leaves_sqlite_even_when_the_file_cannot_be_written(self):
         self._legacy_sqlite_token(OLD)
         with mock.patch.object(kaona_id, "write_secure_file", side_effect=OSError("disk full")):
             self.assertEqual(self.sync._get("token"), OLD)

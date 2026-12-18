@@ -8,6 +8,8 @@ import asyncio
 import sys
 import tempfile
 import unittest
+
+from engine.tests import _services
 from pathlib import Path
 from unittest import mock
 
@@ -40,7 +42,7 @@ NODE_SIGS = [
     ("10.20.30", "f" * 64, "5105432281fd0f73efc7add27ac6faffd5b059f96e9b320cc4004a6e48e05535f04ece007d9eaff1bd3de77a124f1fe4517e6ea98a6f165ab4bb0d49f53be204"),
 ]
 
-GOOD_URL = "https://kaona-api.lucasmoreau.fr/v1/updates/speech/files/Kaona-Flow-Setup-2.4.3.exe"
+GOOD_URL = "https://api.example.com/v1/updates/speech/files/Kaona-Flow-Setup-2.4.3.exe"
 
 # v3: made by Node.js crypto.sign with another throwaway key (not the suite key),
 # version 2.4.3, SHA-256 of b"installer". Same vectors in apps/desktop/scripts/check-updates.mjs.
@@ -97,19 +99,19 @@ class FormatTests(unittest.TestCase):
         self.assertEqual(us.UPDATE_PUBLIC_KEY_HEX, "c8a7c653db685cc726c96f31fe07babe3f18496cc2bc57d001874bc354f5389a")
 
     def test_pinned_download_address(self):
-        self.assertTrue(us.is_trusted_download_url(GOOD_URL))
+        self.assertTrue(us.is_trusted_download_url(GOOD_URL, "api.example.com"))
         for bad in (
-            "http://kaona-api.lucasmoreau.fr/v1/updates/speech/files/a.exe",
-            "https://kaona-api.lucasmoreau.fr.evil.test/v1/updates/speech/files/a.exe",
+            "http://api.example.com/v1/updates/speech/files/a.exe",
+            "https://api.example.com.evil.test/v1/updates/speech/files/a.exe",
             "https://evil.test/v1/updates/speech/files/a.exe",
             "https://github.com/x/releases/download/a.exe",
-            "https://kaona-api.lucasmoreau.fr/v1/updates/wheel/files/a.exe",
-            "https://kaona-api.lucasmoreau.fr:8443/v1/updates/speech/files/a.exe",
-            "https://user@kaona-api.lucasmoreau.fr/v1/updates/speech/files/a.exe",
-            "https://kaona-api.lucasmoreau.fr/v1/updates/speech/files/../manifest",
-            "https://kaona-api.lucasmoreau.fr/v1/updates/speech/files/a%2fb.exe",
+            "https://api.example.com/v1/updates/wheel/files/a.exe",
+            "https://api.example.com:8443/v1/updates/speech/files/a.exe",
+            "https://user@api.example.com/v1/updates/speech/files/a.exe",
+            "https://api.example.com/v1/updates/speech/files/../manifest",
+            "https://api.example.com/v1/updates/speech/files/a%2fb.exe",
         ):
-            self.assertFalse(us.is_trusted_download_url(bad), bad)
+            self.assertFalse(us.is_trusted_download_url(bad, "api.example.com"), bad)
         self.assertEqual(us.signature_url_for(GOOD_URL + "?x=1"), GOOD_URL + ".sig")
         self.assertFalse(upd.is_safe_update_url("https://objects.githubusercontent.com/a.exe"))
 
@@ -129,7 +131,7 @@ class FormatV3Tests(unittest.TestCase):
         with self.assertRaises(ValueError):
             us.signed_message_v3("linux-x86_64", "2.4", "a" * 64)
         self.assertEqual(us.signature_v3_url_for(GOOD_URL + "?x=1#f"), GOOD_URL + ".v3.sig")
-        self.assertTrue(us.is_trusted_download_url(us.signature_v3_url_for(GOOD_URL)))
+        self.assertTrue(us.is_trusted_download_url(us.signature_v3_url_for(GOOD_URL), "api.example.com"))
 
     def test_node_v3_vectors_bind_the_platform(self):
         for plat, sig in V3_SIGS.items():
@@ -329,6 +331,15 @@ class UpdaterDownloadTests(unittest.TestCase):
         res, _, seen = self._run({bad: b"x"}, url=bad)
         self.assertFalse(res["ok"])
         self.assertEqual(seen, [])
+
+
+
+def setUpModule():
+    _services.start()
+
+
+def tearDownModule():
+    _services.stop()
 
 
 if __name__ == "__main__":

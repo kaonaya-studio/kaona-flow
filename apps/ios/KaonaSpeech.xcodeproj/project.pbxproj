@@ -128,6 +128,7 @@
 		F1000018 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = KaonaSpeechShareExtension/Info.plist; sourceTree = "<group>"; };
 		F1000019 /* KaonaSpeechWatchApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KaonaSpeechWatch/KaonaSpeechWatchApp.swift; sourceTree = "<group>"; };
 		F1000020 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = KaonaSpeechWatch/Info.plist; sourceTree = "<group>"; };
+		F1000099 /* Kaona.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config/Kaona.xcconfig; sourceTree = "<group>"; };
 		F1000021 /* KaonaAssistantAgent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KaonaSpeechApp/KaonaAssistantAgent.swift; sourceTree = "<group>"; };
 		F1000022 /* KaonaTranslateStudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KaonaSpeechApp/KaonaTranslateStudio.swift; sourceTree = "<group>"; };
 		F1000036 /* KaonaOfflineTranslation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KaonaSpeechApp/KaonaOfflineTranslation.swift; sourceTree = "<group>"; };
@@ -228,6 +229,7 @@
 				F1000016 /* Info.plist */,
 				F1000018 /* Info.plist */,
 				F1000020 /* Info.plist */,
+				F1000099 /* Kaona.xcconfig */,
 				F1000032 /* PrivacyInfo.xcprivacy */,
 				F1000033 /* PrivacyInfo.xcprivacy */,
 				F1000034 /* PrivacyInfo.xcprivacy */,
@@ -539,6 +541,7 @@
 /* Begin XCBuildConfiguration section */
 		BC100000 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = F1000099 /* Kaona.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ENABLE_MODULES = YES;
@@ -551,6 +554,7 @@
 		};
 		BC100001 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = F1000099 /* Kaona.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ENABLE_MODULES = YES;

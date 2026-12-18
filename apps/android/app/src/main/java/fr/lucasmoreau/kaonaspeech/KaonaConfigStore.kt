@@ -356,7 +356,7 @@ object KaonaConfigStore {
     )
 
     /**
-     * Plain HTTP only towards the PC on the LAN or Tailscale. The
+     * Plain HTTP only towards the PC on the LAN or VPN. The
      * manifest cannot list a user's private IPs (network_security_config.xml has no address
      * ranges), so every gateway URL goes through this check; HTTPS stays allowed everywhere.
      */
@@ -391,7 +391,7 @@ object KaonaConfigStore {
                 if (a == 192 && b == 168) return true
                 if (a == 127) return true
                 if (a == 169 && b == 254) return true
-                // Tailscale 100.64.0.0/10
+                // CGNAT 100.64.0.0/10
                 if (a == 100 && b in 64..127) return true
                 return false
             }
@@ -478,7 +478,7 @@ object KaonaConfigStore {
      *
      * Hardening:
      * - Secret MUST be provided in `psk` (never reusing current token)
-     * - Host MUST be a private or Tailscale address
+     * - Host MUST be a private or mesh-VPN address
      */
     private fun parsePairingUriV2(rawInput: String): ParsedPairing? {
         val trimmed = rawInput.trim()
@@ -502,7 +502,7 @@ object KaonaConfigStore {
             val token = uri.getQueryParameter("psk")?.trim().orEmpty()
             if (token.isBlank()) return null
 
-            // Host must be private / Tailscale
+            // Host must be private / mesh-VPN
             // Uniquement des caractères de nom ou d'IPv4. Sinon `host=evil.com?.local`
             // passait le contrôle de suffixe et envoyait dictées et secret à un autre serveur.
             if (!host.matches(Regex("^[A-Za-z0-9.-]{1,253}$")) || !isPrivateOrTailscaleHost(host)) {
@@ -514,8 +514,8 @@ object KaonaConfigStore {
                 ?: uri.getQueryParameter("pc")
                 ?: uri.getQueryParameter("hostname")
                 ?: "Kaona PC"
-            // L'adresse Tailscale du lien n'était pas vérifiée. On ne la garde que
-            // si c'est une URL http(s) simple vers un hôte privé ou Tailscale.
+            // L'adresse de repli VPN du lien n'était pas vérifiée. On ne la garde que
+            // si c'est une URL http(s) simple vers un hôte privé ou VPN maillé.
             val tailscale = uri.getQueryParameter("tailscale_url")?.trim().orEmpty().let { raw ->
                 val t = Uri.parse(raw)
                 val tHost = t.host.orEmpty()

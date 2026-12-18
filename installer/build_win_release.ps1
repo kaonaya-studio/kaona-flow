@@ -178,7 +178,7 @@ $UvCandidates = @(
   (Join-Path $env:LOCALAPPDATA "Microsoft\WinGet\Links\uv.exe")
 ) | Where-Object { $_ -and (Test-Path $_) }
 
-# Version de uv épinglée.
+# Version de uv épinglée (plus de téléchargement « latest » sans vérification).
 # Même valeur dans apps/macos/build_full_app.sh et installer/build_linux_release.sh.
 $UvVersion = "0.11.7"
 $TargetUv = Join-Path $ResourcesBinDir "uv.exe"
@@ -238,7 +238,14 @@ if ($SkipInstaller) {
 } elseif ($MakensisCandidates.Count -gt 0) {
   $Makensis = $MakensisCandidates[0]
   $NsiScript = Join-Path $PSScriptRoot "kaona-speech.nsi"
-  & $Makensis "/DVERSION=$Version" "/DSOURCE_DIR=$UnpackedDir" "/DOUT_FILE=$SetupExe" $NsiScript
+  $NsisArgs = @("/DVERSION=$Version", "/DSOURCE_DIR=$UnpackedDir", "/DOUT_FILE=$SetupExe")
+  # Site address of the private build, from apps\desktop\.env.local (ignored by git); none otherwise.
+  $LocalEnvFile = Join-Path $DesktopDir ".env.local"
+  if (Test-Path $LocalEnvFile) {
+    $RelayLine = Get-Content $LocalEnvFile | Where-Object { $_ -match '^\s*VITE_KAONA_RELAY_URL\s*=' } | Select-Object -First 1
+    if ($RelayLine) { $NsisArgs += "/DAPP_URL=" + (($RelayLine -split '=', 2)[1]).Trim() }
+  }
+  & $Makensis @NsisArgs $NsiScript
   if ($LASTEXITCODE -ne 0) { throw "NSIS compilation failed (exit $LASTEXITCODE)" }
   Invoke-OptionalSign $SetupExe
   $Artifacts += $SetupExe

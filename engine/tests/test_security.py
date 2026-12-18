@@ -52,7 +52,7 @@ def build_app(static_dir: str) -> FastAPI:
     def keys():
         return {"ok": True}
 
-    @app.post("/api/email-reply/paste")
+    @app.post("/api/paste-text")
     def paste():
         return {"ok": True}
 
@@ -94,7 +94,7 @@ class SecurityTests(unittest.TestCase):
     def test_without_token_401(self):
         c = self.client()
         for method, path in [("GET", "/api/history"), ("PUT", "/api/keys"),
-                             ("POST", "/api/email-reply/paste"), ("GET", "/audio/a.wav"),
+                             ("POST", "/api/paste-text"), ("GET", "/audio/a.wav"),
                              ("POST", "/api/mobile/transcribe")]:
             self.assertEqual(c.request(method, path).status_code, 401, path)
 
@@ -362,7 +362,7 @@ class GatewayListenAddressTests(unittest.TestCase):
         ok = ("10.0.0.1", "172.16.0.1", "172.31.255.254", "192.168.5.10", "100.64.0.1",
               "100.127.255.254", "169.254.10.20")
         ko = ("0.0.0.0", "127.0.0.1", "8.8.8.8", "172.32.0.1", "100.63.255.255", "100.128.0.1",
-              "100.1.2.3", "255.255.255.255", "", None, "pc.local", "::", "::1", "fe80::1", "192.168.5.300")
+              "100.1.2.3", "255.255.255.255", "", None, "pc.local", "::", "::1", "fe80::1", "192.0.2.300")
         for ip in ok:
             self.assertTrue(self.gwmod.is_private_listen_address(ip), ip)
         for ip in ko:

@@ -34,6 +34,8 @@ VK_RMENU = 0xA5
 VK_MENU = 0x12
 VK_LWIN = 0x5B
 VK_RWIN = 0x5C
+# Fn / Globe key (macOS only; an unassigned virtual-key code on Windows).
+VK_FN = 0xE8
 
 KAONA_SELF_INJECT_TAG = 0x4B414F4E
 
@@ -64,6 +66,8 @@ KEY_NAME_TO_VK: Dict[str, int] = {
     "win": VK_LWIN,
     "lwin": VK_LWIN,
     "rwin": VK_RWIN,
+    "fn": VK_FN,
+    "globe": VK_FN,
     # macOS names (engine/macos/keys.py maps Command to the Win codes, Option to Alt).
     # Without them "Ctrl+Cmd", the Mac default of the alternate push-to-talk, parsed as
     # Control alone: bare Control kept starting dictations whatever shortcut was chosen.
@@ -154,7 +158,7 @@ def mirror_rewrite_shortcut(updates: Dict[str, Any]) -> None:
 def align_rewrite_shortcuts(db: Any, settings: Dict[str, Any]) -> Dict[str, Any]:
     """Older versions could leave the two settings different (Settings changed only one, the
     reset button set shortcut_command to Ctrl+Shift+C): the rewrite shortcut wins."""
-    rewrite = settings.get("shortcut_selection_rewrite") or "Alt+:"
+    rewrite = settings.get("shortcut_selection_rewrite") or ""
     if settings.get("shortcut_command") == rewrite:
         return settings
     return db.update_settings({"shortcut_command": rewrite})
@@ -208,14 +212,12 @@ class HotkeyManagerCore:
         on_dismiss: Callable[[], None],
         on_paste_last: Callable[[], None],
         on_promote_to_handsfree: Optional[Callable[[], None]] = None,
-        on_prompt_architect_trigger: Optional[Callable[[], None]] = None,
         on_vision_aware_trigger: Optional[Callable[[], None]] = None,
         on_selection_rewrite_trigger: Optional[Callable[[], None]] = None,
         on_quick_rephrase_trigger: Optional[Callable[[], None]] = None,
         on_quick_rephrase_prev_trigger: Optional[Callable[[], None]] = None,
         on_context_basket_trigger: Optional[Callable[[], None]] = None,
         on_conference_bookmark_trigger: Optional[Callable[[], None]] = None,
-        on_email_reply_trigger: Optional[Callable[[], None]] = None,
     ):
         self.on_ptt_start = on_ptt_start
         self.on_ptt_stop = on_ptt_stop
@@ -224,14 +226,12 @@ class HotkeyManagerCore:
         self.on_dismiss = on_dismiss
         self.on_paste_last = on_paste_last
         self.on_promote_to_handsfree = on_promote_to_handsfree
-        self.on_prompt_architect_trigger = on_prompt_architect_trigger
         self.on_vision_aware_trigger = on_vision_aware_trigger
         self.on_selection_rewrite_trigger = on_selection_rewrite_trigger
         self.on_quick_rephrase_trigger = on_quick_rephrase_trigger
         self.on_quick_rephrase_prev_trigger = on_quick_rephrase_prev_trigger
         self.on_context_basket_trigger = on_context_basket_trigger
         self.on_conference_bookmark_trigger = on_conference_bookmark_trigger
-        self.on_email_reply_trigger = on_email_reply_trigger
 
         self.ptt_vks: Set[int] = {VK_RCONTROL}
         self.ptt_alt_vks: Set[int] = {VK_LCONTROL, VK_LWIN}
@@ -240,11 +240,9 @@ class HotkeyManagerCore:
         self.selection_rewrite_vks: Set[int] = {VK_LMENU, 0xBF}
         self.quick_rephrase_vks: Set[int] = {VK_LMENU, 0xBE}
         self.quick_rephrase_prev_vks: Set[int] = {VK_LMENU, VK_LSHIFT, 0xBE}
-        self.prompt_architect_vks: Set[int] = {VK_LMENU, VK_LSHIFT, ord("A")}
         self.vision_aware_vks: Set[int] = {VK_LMENU, 0xDF}
         self.context_basket_vks: Set[int] = {VK_LMENU, VK_LSHIFT, 0xDF}
         self.conference_bookmark_vks: Set[int] = {VK_LMENU, ord("B")}
-        self.email_reply_vks: Set[int] = {VK_LMENU, ord("M")}
         self.paste_last_vks: Set[int] = {VK_LSHIFT, VK_LMENU, ord("Z")}
         self.dismiss_vks: Set[int] = {VK_LSHIFT, VK_ESCAPE}
         self.double_tap_handsfree: bool = True
@@ -278,11 +276,9 @@ class HotkeyManagerCore:
             | set(self.selection_rewrite_vks)
             | set(self.quick_rephrase_vks)
             | set(self.quick_rephrase_prev_vks)
-            | set(self.prompt_architect_vks)
             | set(self.vision_aware_vks)
             | set(self.context_basket_vks)
             | set(self.conference_bookmark_vks)
-            | set(self.email_reply_vks)
             | set(self.paste_last_vks)
             | set(self.dismiss_vks)
             | {
@@ -298,6 +294,7 @@ class HotkeyManagerCore:
                 VK_MENU,
                 VK_LWIN,
                 VK_RWIN,
+                VK_FN,
             }
         )
         self._watched_vks = all_vks
@@ -313,22 +310,28 @@ class HotkeyManagerCore:
         self._last_ptt_tap_ts = 0.0
         raw_ptt = str(settings.get("shortcut_ptt") or "").strip()
         # A blank push-to-talk falls back to the default; an unreadable one is off rather than
-        # silently replaced by Right Control (which kept an old Control shortcut alive).
-        self.ptt_vks = parse_shortcut_to_vks(raw_ptt) if raw_ptt else {VK_RCONTROL}
+        # silently replaced by the default (which kept an old shortcut alive).
+        self.ptt_vks = parse_shortcut_to_vks(raw_ptt) if raw_ptt else {VK_LCONTROL, VK_LWIN}
         if raw_ptt and not self.ptt_vks:
             print(f"[hotkeys] Raccourci de dictée illisible, désactivé : {raw_ptt!r}", flush=True)
-        self.ptt_alt_vks = parse_shortcut_to_vks(settings.get("shortcut_ptt_alt", "Ctrl+Win"))
-        self.handsfree_vks = parse_shortcut_to_vks(settings.get("shortcut_handsfree", "Ctrl+Shift+Alt"))
-        self.command_vks = parse_shortcut_to_vks(settings.get("shortcut_command", "Alt+:"))
-        self.selection_rewrite_vks = parse_shortcut_to_vks(settings.get("shortcut_selection_rewrite", "Alt+:")) or {VK_LMENU, 0xBF}
-        self.quick_rephrase_vks = parse_shortcut_to_vks(settings.get("shortcut_quick_rephrase", "Alt+;")) or {VK_LMENU, 0xBE}
-        self.quick_rephrase_prev_vks = parse_shortcut_to_vks(settings.get("shortcut_quick_rephrase_prev", "Alt+Shift+;")) or {VK_LMENU, VK_LSHIFT, 0xBE}
-        self.prompt_architect_vks = parse_shortcut_to_vks(settings.get("shortcut_prompt_architect", "Alt+Shift+A"))
-        self.vision_aware_vks = parse_shortcut_to_vks(settings.get("shortcut_vision_aware", "Alt+!")) or {VK_LMENU, 0xDF}
-        self.context_basket_vks = parse_shortcut_to_vks(settings.get("shortcut_context_basket", "Alt+Shift+!")) or {VK_LMENU, VK_LSHIFT, 0xDF}
-        self.conference_bookmark_vks = parse_shortcut_to_vks(settings.get("shortcut_conference_bookmark", "Alt+B")) or {VK_LMENU, ord("B")}
-        self.email_reply_vks = parse_shortcut_to_vks(settings.get("shortcut_email_reply", "Alt+M")) or {VK_LMENU, ord("M")}
-        self.paste_last_vks = parse_shortcut_to_vks(settings.get("shortcut_paste_last", "Shift+Alt+Z"))
+        self.ptt_alt_vks = parse_shortcut_to_vks(settings.get("shortcut_ptt_alt", ""))
+        self.handsfree_vks = parse_shortcut_to_vks(settings.get("shortcut_handsfree", "Ctrl+Win+Space"))
+        # An empty setting means "no shortcut": only a combination that is set but cannot be read
+        # on this platform falls back to its usual keys.
+        def combo(key: str, fallback: Set[int]) -> Set[int]:
+            spec = str(settings.get(key) or "").strip()
+            if not spec:
+                return set()
+            return parse_shortcut_to_vks(spec) or set(fallback)
+
+        self.command_vks = combo("shortcut_command", set())
+        self.selection_rewrite_vks = combo("shortcut_selection_rewrite", {VK_LMENU, 0xBF})
+        self.quick_rephrase_vks = combo("shortcut_quick_rephrase", {VK_LMENU, 0xBE})
+        self.quick_rephrase_prev_vks = combo("shortcut_quick_rephrase_prev", {VK_LMENU, VK_LSHIFT, 0xBE})
+        self.vision_aware_vks = combo("shortcut_vision_aware", {VK_LMENU, 0xDF})
+        self.context_basket_vks = combo("shortcut_context_basket", {VK_LMENU, VK_LSHIFT, 0xDF})
+        self.conference_bookmark_vks = combo("shortcut_conference_bookmark", {VK_LMENU, ord("B")})
+        self.paste_last_vks = combo("shortcut_paste_last", set())
         raw_dismiss = (settings.get("shortcut_dismiss") or "Shift+Escape").strip()
         if raw_dismiss.lower() in ("escape", "esc", ""):
             raw_dismiss = "Shift+Escape"
@@ -423,6 +426,17 @@ class HotkeyManagerCore:
             if not self._combo_latched:
                 if self._is_exact_combo_pressed(self.handsfree_vks):
                     self._combo_latched = True
+                    # The hands-free combination extends the push-to-talk one (Ctrl+Win, then
+                    # Space): the dictation already started stays open, hands-free.
+                    if self._ptt_active and not self._handsfree_active and (
+                        (self.ptt_vks and self.ptt_vks < self.handsfree_vks)
+                        or (self.ptt_alt_vks and self.ptt_alt_vks < self.handsfree_vks)
+                    ):
+                        self._handsfree_active = True
+                        self._ptt_active = False
+                        if self.on_promote_to_handsfree:
+                            threading.Thread(target=self.on_promote_to_handsfree, daemon=True).start()
+                        return
                     self._handsfree_active = not self._handsfree_active
                     self._ptt_active = False
                     threading.Thread(target=self.on_handsfree_toggle, daemon=True).start()
@@ -452,13 +466,6 @@ class HotkeyManagerCore:
                     threading.Thread(target=self.on_quick_rephrase_trigger, daemon=True).start()
                     return
 
-                if self.on_prompt_architect_trigger and self._is_exact_combo_pressed(self.prompt_architect_vks):
-                    self._combo_latched = True
-                    self._handsfree_active = not self._handsfree_active
-                    self._ptt_active = False
-                    threading.Thread(target=self.on_prompt_architect_trigger, daemon=True).start()
-                    return
-
                 if self.on_context_basket_trigger and self._is_exact_combo_pressed(self.context_basket_vks):
                     self._combo_latched = True
                     threading.Thread(target=self.on_context_basket_trigger, daemon=True).start()
@@ -467,11 +474,6 @@ class HotkeyManagerCore:
                 if self.on_conference_bookmark_trigger and self._is_exact_combo_pressed(self.conference_bookmark_vks):
                     self._combo_latched = True
                     threading.Thread(target=self.on_conference_bookmark_trigger, daemon=True).start()
-                    return
-
-                if self.on_email_reply_trigger and self._is_exact_combo_pressed(self.email_reply_vks):
-                    self._combo_latched = True
-                    threading.Thread(target=self.on_email_reply_trigger, daemon=True).start()
                     return
 
                 if self.on_vision_aware_trigger and self._is_exact_combo_pressed(self.vision_aware_vks):
@@ -509,7 +511,7 @@ class HotkeyManagerCore:
             # so holding Alt and pressing ';' repeatedly cycles variations effortlessly!
             if not self._pressed_vks or raw_vk not in (
                 VK_LMENU, VK_RMENU, VK_MENU, VK_LCONTROL, VK_RCONTROL, VK_CONTROL,
-                VK_LSHIFT, VK_RSHIFT, VK_SHIFT, VK_LWIN, VK_RWIN,
+                VK_LSHIFT, VK_RSHIFT, VK_SHIFT, VK_LWIN, VK_RWIN, VK_FN,
             ):
                 self._combo_latched = False
 

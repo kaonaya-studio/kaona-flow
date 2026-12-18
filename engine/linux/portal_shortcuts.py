@@ -47,11 +47,9 @@ ACTIONS: List[Tuple[str, str, str, str]] = [
     ("command", "shortcut_command", "Mode commande / réécrire la sélection", "Command mode / rewrite selection"),
     ("quick_rephrase", "shortcut_quick_rephrase", "Reformulation rapide", "Quick rephrase"),
     ("quick_rephrase_prev", "shortcut_quick_rephrase_prev", "Reformulation précédente", "Previous rephrase"),
-    ("prompt_architect", "shortcut_prompt_architect", "Prompt Architect", "Prompt Architect"),
     ("vision_aware", "shortcut_vision_aware", "Dictée avec contexte visuel", "Vision-aware dictation"),
     ("context_basket", "shortcut_context_basket", "Panier de contexte", "Context basket"),
     ("conference_bookmark", "shortcut_conference_bookmark", "Marque-page de conférence", "Conference bookmark"),
-    ("email_reply", "shortcut_email_reply", "Réponse e-mail", "Email reply"),
     ("paste_last", "shortcut_paste_last", "Recoller la dernière dictée", "Paste last dictation"),
     ("dismiss", "shortcut_dismiss", "Annuler la dictée en cours", "Cancel current dictation"),
 ]

@@ -604,7 +604,7 @@ public final class KeyboardSessionCoordinator: ObservableObject {
             resolvedDark = false
         default:
             onApplyControllerOverrideStyle?(.unspecified)
-            // Matches the system keyboard render configuration (iOS 13–26):
+            // Follows the iOS 13–26 `UIKBRenderConfig` values:
             // 1. `keyboardAppearance == .dark` forces Dark even when host/system is Light (e.g. Spotlight).
             // 2. Whenever the hosted `UIInputView` container (`lastHostTraitStyle`) is `.dark`,
             //    the keyboard MUST render Dark — legacy `keyboardAppearance == .light` (set by apps like
@@ -2144,7 +2144,7 @@ public final class KeyboardSessionCoordinator: ObservableObject {
         case .emergencyCall:
             return ("SOS", true, false)
         default:
-            // The French/English system keyboard renders SF Symbol `return.left` on `.default`!
+            // iOS 18 French/English keyboard renders SF Symbol `return.left` on `.default`!
             return (KaonaL10n.returnDefaultLabel(lang), false, true)
         }
     }
@@ -3501,10 +3501,10 @@ public final class KeyboardViewController: UIInputViewController {
         }
     }
 
-    /// Keyboard heights:
+    /// Sizes follow the iOS 18 system keyboards:
     /// - Letters / 123 / #+= on Pro Max (`440 pt`): `barH = 45.0` + `227.0` = **`272.0 pt`**!
     /// - Emoji, AI & PogoSphere Drawer on Pro Max (`440 pt`): **`312.0 pt`** (`456.0 pt` when AI drawer is expanded for fullscreen reading)!
-    /// - Emoji search (`48 pt` horizontal emoji strip + `44 pt` search bar + `227 pt` full letter keyboard = **`319.0 pt`** on Pro Max)!
+    /// - Emoji Search (`48 pt` horizontal emoji strip + `44 pt` search bar + `227 pt` full native Apple letter keyboard = **`319.0 pt`** on Pro Max)!
     fileprivate static func preferredKeyboardHeight(
         forWidth width: CGFloat,
         showBar: Bool,
@@ -3523,11 +3523,11 @@ public final class KeyboardViewController: UIInputViewController {
         }
         if page == .emoji && emojiSearching {
             if width >= 420 {
-                return 319.0 // 48 emoji strip + 44 search field + 227.0 letter canvas
+                return 319.0 // 48 emoji strip + 44 search field + 227.0 Apple canvas
             } else if width >= 380 {
-                return 309.0 // 46 emoji strip + 44 search field + 219.0 letter canvas
+                return 309.0 // 46 emoji strip + 44 search field + 219.0 Apple canvas
             } else {
-                return 299.0 // 44 emoji strip + 44 search field + 211.0 letter canvas
+                return 299.0 // 44 emoji strip + 44 search field + 211.0 Apple canvas
             }
         }
         if page == .emoji || page == .aiAssistant || page == .pogoKeywords || page == .clipboard {
@@ -3574,7 +3574,7 @@ public final class KeyboardViewController: UIInputViewController {
     }
 }
 
-// MARK: - 120Hz ProMotion Native UIKit Multitouch Keyboard Engine (physics & geometry)
+// MARK: - 120Hz ProMotion Native UIKit Multitouch Keyboard Engine (iOS 18 Physics & Geometry)
 private struct KeyDescriptor {
     enum Kind: Equatable {
         case char(String)
@@ -3721,7 +3721,7 @@ public final class AppleUIKitKeyboardCanvas: UIView {
     private var deleteHoldTicks: Int = 0
     private let swipeDecoder = KaonaSwipeDecoder()
 
-    // Pre-warmed Taptic Engine generators (crisp `.rigid` impulse matching the native keyboard mechanical feel!)
+    // Pre-warmed Taptic Engine generators (crisp `.rigid` impulse matching Apple iOS native keyboard mechanical feel!)
     private let rigidImpact = UIImpactFeedbackGenerator(style: .rigid)
     private let mediumImpact = UIImpactFeedbackGenerator(style: .medium)
     private let selectionFeedback = UISelectionFeedbackGenerator()
@@ -3802,7 +3802,7 @@ public final class AppleUIKitKeyboardCanvas: UIView {
         default:
             break
         }
-        // URL / Email TLD long-press on `.`
+        // iOS URL / Email TLD long-press on `.`
         if keyLower == ".",
            let kbType = coordinator?.currentKeyboardType,
            (kbType == .URL || kbType == .emailAddress) {
@@ -3811,7 +3811,7 @@ public final class AppleUIKitKeyboardCanvas: UIView {
         return accentsMap[keyLower]
     }
 
-    // French AZERTY Long-Press Accents & Special Characters (ABC, 123 & #+=)
+    // Complete iOS French AZERTY Long-Press Accents & Special Characters (ABC, 123 & #+=)
     // Base key is automatically prepended at slot 0; includes `°` & `º` on `o` and `0`, superscripts/fractions on `1..9`, `§`, `‰`, `≠`, `≈`, `±`, `×`, `≤`, `≥`, `\`!
     private let accentsMap: [String: [String]] = [
         // Letters (ABC)
@@ -3947,7 +3947,7 @@ public final class AppleUIKitKeyboardCanvas: UIView {
         rebuildKeysAndRedraw()
     }
 
-    // MARK: - Key geometry for Pro Max and standard iPhone sizes
+    // MARK: - iOS 18-style Pro Max & Standard iPhone Key Geometry
     private func rebuildKeysAndRedraw() {
         let W = bounds.width
         guard W > 100 else { return }
@@ -3959,7 +3959,7 @@ public final class AppleUIKitKeyboardCanvas: UIView {
         let rowGap: CGFloat = W < 380 ? 10.5 : 11.0
         let topPad: CGFloat = W < 380 ? 6.5 : 7.0
 
-        // Standard 10-column letter key width (`37.2667 pt` = `112 px` @3x on Pro Max — same width as the system keyboard)
+        // Standard 10-column letter key width (`37.2667 pt` = `112 px` @3x on Pro Max — 0.0 pt diff vs Apple!)
         let keyW = (W - sidePad * 2.0 - keyGap * 9.0) / 10.0
 
         let yRow1 = topPad
@@ -4217,7 +4217,7 @@ public final class AppleUIKitKeyboardCanvas: UIView {
         return ch
     }
 
-    // MARK: - 120Hz Cached-Atlas CoreGraphics Rendering (< 0.08 ms per tap, Keycap palette & SF Symbols)
+    // MARK: - 120Hz Cached-Atlas CoreGraphics Rendering (< 0.08 ms per tap, iOS 18 Keycap Palette & SF Symbols)
     private func ensureBaseKeyboardImage() -> UIImage? {
         if let cached = cachedBaseImage,
            abs(cached.size.width - bounds.width) < 0.5,
@@ -4403,7 +4403,7 @@ public final class AppleUIKitKeyboardCanvas: UIView {
         for touch in touches {
             let pt = touch.location(in: self)
 
-            // 1. TWO-THUMB ROLLOVER (touch order):
+            // 1. TWO-THUMB ROLLOVER (APPLE ORDER):
             // Commit ANY previously pressed `.char` OR `.space` (non-trackpad) BEFORE resolving the new touch's key & Shift casing!
             // This eliminates `"jes uis"` / `"pourq uoi"` space-swap typos when the other thumb hits the next word before Space finishes lifting!
             var committedPriorTracks: [(UITouch, TouchTrack)] = []
@@ -4966,7 +4966,7 @@ public final class AppleUIKitKeyboardCanvas: UIView {
             syncAutoShiftFromEngine()
         }
 
-        // Typing apostrophe in 123 mode returns to letters automatically (French layout behavior)
+        // Typing apostrophe in 123 mode returns to letters automatically (iOS FR behavior)
         if page != .letters && (chosen == "'" || chosen == "’") {
             page = .letters
         }
@@ -5276,7 +5276,7 @@ private final class AppleCalloutOverlayView: UIView {
             }
             onComputedAccentCells?(computedCellsInCanvas)
         } else {
-            // Key paddle magnifier
+            // Authentic Apple Key Paddle Magnifier
             let upperW: CGFloat = max(kf.width + 15.0, 50.0)
             let upperH: CGFloat = 53.0
             var upperX = kf.midX - upperW * 0.5
@@ -5486,7 +5486,7 @@ struct KaonaKeyboardRootView: View {
         8: "flag.fill"
     ]
 
-    /// The 9 emoji categories backed by `KaonaEmojiCatalog` (1,584 emojis + 30 Frequent cells)
+    /// Exact 9 iOS Emoji Categories backed by `KaonaEmojiCatalog` (1,584 Apple emojis + 30 Frequent cells)
     private var emojiSections: [AppleEmojiSection] {
         let lang = coordinator.uiLanguage
         var sections: [AppleEmojiSection] = [
@@ -7943,7 +7943,7 @@ struct KaonaKeyboardRootView: View {
         )
     }
 
-    // MARK: - Emoji keyboard (`312 pt` grid / `319 pt` 4-row search mode)
+    // MARK: - Apple-style iOS Emoji Keyboard (`312 pt` grid / `319 pt` Original 4-Row Apple Keyboard Search Mode)
     @ViewBuilder
     private func appleFullEmojiKeyboardView(totalHeight: CGFloat) -> some View {
         let searchBarFill = isDark
@@ -7955,7 +7955,7 @@ struct KaonaKeyboardRootView: View {
         } else {
             ScrollViewReader { proxy in
                 VStack(spacing: 0) {
-                    // 1. Top translucent Blurred Search Header (`43 pt`)
+                    // 1. Top Translucent Blurred Search Header (`43 pt`)
                     HStack(spacing: 7) {
                         Button(action: {
                             UIDevice.current.playInputClick()
@@ -8102,7 +8102,7 @@ struct KaonaKeyboardRootView: View {
                     }
                     .frame(height: max(186, totalHeight - 93))
 
-                    // 3. 9-category Bottom Scrubber (`50 pt` total with `12 pt` bottom chin clearance — 100% unclipped!)
+                    // 3. 9-Category Bottom Scrubber (`50 pt` total with `12 pt` bottom chin clearance — 100% unclipped!)
                     HStack(spacing: 2) {
                         Button(action: {
                             UIDevice.current.playInputClick()
@@ -8192,10 +8192,10 @@ struct KaonaKeyboardRootView: View {
         }
     }
 
-    /// Emoji search view:
+    /// iOS Emoji Search View:
     /// 1. Top `48 pt` crisp horizontal Emoji result strip (`KaonaCrispHorizontalStrip` — zero blur, zero swipe-tap bug)
     /// 2. `44 pt` Apple Search Input Bar (`🔍` + query with blue iOS insertion bar + `⊗` clear + `😊` return-to-grid button)
-    /// 3. `AppleUIKitKeyboardRepresentable` (`totalHeight - 92` = `227 pt` on Pro Max) rendering the standard 4-row keyboard
+    /// 3. `AppleUIKitKeyboardRepresentable` (`totalHeight - 92` = `227 pt` on Pro Max) rendering the 100% original 4-row Apple keyboard!
     private func appleEmojiSearchFullKeyboardView(totalHeight: CGFloat, searchBarFill: Color) -> some View {
         let results = filteredSearchEmojis
         let canvasHeight = max(210.0, totalHeight - 92.0)
@@ -8308,7 +8308,7 @@ struct KaonaKeyboardRootView: View {
             .padding(.horizontal, 8)
             .frame(height: 44)
 
-            // 3. Standard 4-row keyboard canvas (`AZERTY` / `QWERTY` / `QWERTZ`, Shift, Backspace, 123, Space, Terminé)
+            // 3. 100% Original 4-Row Apple Keyboard Canvas (`AZERTY` / `QWERTY` / `QWERTZ`, Shift, Backspace, 123, Space, Terminé)
             AppleUIKitKeyboardRepresentable(
                 coordinator: coordinator,
                 page: coordinator.emojiSearchCanvasPage,

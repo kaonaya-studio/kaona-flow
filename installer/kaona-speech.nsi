@@ -27,7 +27,10 @@ SetCompressorDictSize 64
 !define APP_NAME "Kaona Flow"
 !define APP_EXE "Kaona Speech.exe"
 !define APP_PUBLISHER "Kaonaya"
-!define APP_URL "https://os.lucasmoreau.fr"
+; Site address of the build (makensis /DAPP_URL=…); without one the uninstall entry has no link.
+!ifndef APP_URL
+  !define APP_URL ""
+!endif
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\KaonaFlow"
 !define LEGACY_UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\KaonaSpeech"
 
@@ -186,7 +189,9 @@ Section "Kaona Speech" SecMain
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "${APP_NAME}"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "Publisher" "${APP_PUBLISHER}"
-  WriteRegStr HKCU "${UNINSTALL_KEY}" "URLInfoAbout" "${APP_URL}"
+  !if "${APP_URL}" != ""
+    WriteRegStr HKCU "${UNINSTALL_KEY}" "URLInfoAbout" "${APP_URL}"
+  !endif
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayIcon" '"$INSTDIR\${APP_EXE}",0'
   WriteRegStr HKCU "${UNINSTALL_KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "UninstallString" '"$INSTDIR\Uninstall Kaona Speech.exe"'

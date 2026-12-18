@@ -807,7 +807,7 @@ public enum KaonaSmartReplyEngine {
     }
 }
 
-// MARK: - Geometric Swipe-to-Type Decoder (< 4ms on A18 Pro)
+// MARK: - QuickPath Geometric Swipe-to-Type Decoder (< 4ms on A18 Pro)
 
 public final class KaonaSwipeDecoder {
     public struct KeyCenter {

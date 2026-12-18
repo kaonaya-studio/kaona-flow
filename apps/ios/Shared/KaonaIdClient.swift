@@ -989,6 +989,9 @@ public final class KaonaIdClient {
 
     private func requestJSON(method: String, path: String, body: [String: Any]?, bearer: String?, session: URLSession? = nil) async throws -> [String: Any] {
         let session = session ?? self.session
+        guard !baseURL.isEmpty else {
+            throw NSError(domain: "KaonaID", code: 503, userInfo: [NSLocalizedDescriptionKey: "Kaona ID n'est pas configuré dans cette version."])
+        }
         guard let url = URL(string: baseURL + path) else {
             throw NSError(domain: "KaonaID", code: 400, userInfo: [NSLocalizedDescriptionKey: "URL invalide."])
         }

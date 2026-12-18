@@ -6,6 +6,7 @@ import {
   Image as ImageIcon,
   KeyRound,
   Laptop,
+  Link2,
   Plus,
   RefreshCw,
   Search,
@@ -23,7 +24,6 @@ import {
   KaonaCounter,
   KaonaHighlight,
   KaonaLikeIcon,
-  KaonaToggleCheckbox,
   deleteWithUndo,
   playKaonaLike,
   runKaonaConfirm,
@@ -72,12 +72,14 @@ export const KaonaClipboardPanel: React.FC<{ theme: KaonaClipboardPanelTheme }> 
   // « New key » asks once inline, then shows the new pairing QR code.
   const [confirmRegen, setConfirmRegen] = useState(false);
   const [regenResult, setRegenResult] = useState<{ qrSvg: string } | null>(null);
+  // Pairing with another computer: a link (or an address, code mode) typed here.
+  const [joinValue, setJoinValue] = useState("");
 
   const refresh = useCallback(async () => {
     if (!bridge) return;
     try {
       const next = await bridge.getState();
-      const nextPeers = next?.hub?.peers || [];
+      const nextPeers = next?.devices?.peers || [];
       if (seenPeersRef.current === null) {
         seenPeersRef.current = new Set(nextPeers.map((p) => p.id));
       } else {
@@ -102,7 +104,7 @@ export const KaonaClipboardPanel: React.FC<{ theme: KaonaClipboardPanelTheme }> 
     if (!bridge) return;
     refresh();
     const off = bridge.onUpdated((items) => setState((prev) => (prev ? { ...prev, items } : prev)));
-    // Peers come and go: the UDP discovery forgets a device after 25 s of silence.
+    // A pairing done on the other computer, or an item received, shows up without a click.
     const timer = window.setInterval(refresh, 5000);
     return () => {
       off();
@@ -151,8 +153,8 @@ export const KaonaClipboardPanel: React.FC<{ theme: KaonaClipboardPanelTheme }> 
 
   // s4·d2 — Send to a device: the button works (shine), then green with a drawn check, or shakes.
   const sendToPeer = async (item: ClipboardItemView, btnEl?: HTMLElement | null) => {
-    const peerId = targetPeer[item.id] || state?.hub?.peers[0]?.id || "";
-    const peer = state?.hub?.peers.find((p) => p.id === peerId);
+    const peerId = targetPeer[item.id] || state?.devices?.peers[0]?.id || "";
+    const peer = state?.devices?.peers.find((p) => p.id === peerId);
     if (!peer) return;
     let refused = false;
     let canceled = false;
@@ -162,7 +164,6 @@ export const KaonaClipboardPanel: React.FC<{ theme: KaonaClipboardPanelTheme }> 
         const res = await bridge.sendToPeer(item.id, peer.id);
         if (!res.ok) {
           refused = Boolean(res.refused);
-          // The user said no in the « unverified device » dialog.
           canceled = Boolean(res.canceled);
           throw new Error("send failed");
         }
@@ -170,7 +171,7 @@ export const KaonaClipboardPanel: React.FC<{ theme: KaonaClipboardPanelTheme }> 
       { sound: true }
     );
     if (!canceled) {
-      flash(ok ? t("clip.msg.sent", { name: peer.deviceName }) : refused ? t("clip.msg.refused", { name: peer.deviceName }) : t("clip.msg.failed"));
+      flash(ok ? t("clip.msg.sent", { name: peer.nickname }) : refused ? t("clip.msg.refused", { name: peer.nickname }) : t("clip.msg.failed"));
     }
     refresh();
   };
@@ -213,7 +214,25 @@ export const KaonaClipboardPanel: React.FC<{ theme: KaonaClipboardPanelTheme }> 
   };
 
   const hub = state?.hub;
-  const peers = hub?.peers || [];
+  const devices = state?.devices;
+  const peers = devices?.peers || [];
+  // Sending needs sharing on here; the paired list stays visible when it is off.
+  const canSend = Boolean(state?.hubRunning) && peers.length > 0;
+
+  const join = () =>
+    run(async () => {
+      const value = joinValue.trim();
+      if (!value) return;
+      const res = value.startsWith("kaona-lan://") ? await bridge.pairWithLink(value) : await bridge.pairWithCode(value);
+      if (res.ok) {
+        setJoinValue("");
+        playKaonaSound("toggle-on");
+        flash(t("clip.devices.paired"));
+      } else {
+        playKaonaSound("error");
+        flash(t("clip.devices.failed"));
+      }
+    });
   const allItems = (state?.items || []).filter((it) => !pendingDelete.has(it.id));
   const q = query.trim().toLowerCase();
   const items = q
@@ -274,20 +293,9 @@ export const KaonaClipboardPanel: React.FC<{ theme: KaonaClipboardPanelTheme }> 
             }
             className={`px-3.5 py-2 rounded-xl text-xs shrink-0 cursor-pointer ${state?.lanHubEnabled ? theme.btnSecondary : theme.btnPrimary}`}
           >
-            {state?.lanHubEnabled ? t("clip.hub.turnOff") : t("clip.hub.turnOn")}
+            <span className="k-lab">{state?.lanHubEnabled ? t("clip.hub.turnOff") : t("clip.hub.turnOn")}</span>
           </button>
         </div>
-        <label className={`flex items-center gap-2 text-xs cursor-pointer ${theme.textSecondary}`}>
-          <KaonaToggleCheckbox
-            checked={Boolean(state?.broadcastDeviceName)}
-            onChange={(e) => {
-              const checked = e.target.checked;
-              playKaonaSound(checked ? "toggle-on" : "toggle-off");
-              run(async () => setState(await bridge.setBroadcastName(checked)));
-            }}
-          />
-          {t("clip.hub.broadcastName")}
-        </label>
 
         {/* The relay key can be replaced (lost phone, QR code seen by someone). */}
         {state && !state.syncKeyLocked && state.syncKeyFingerprint && bridge.regenerateKey && (
@@ -309,7 +317,7 @@ export const KaonaClipboardPanel: React.FC<{ theme: KaonaClipboardPanelTheme }> 
                   onClick={() => setConfirmRegen(true)}
                   className={`px-3 py-1.5 rounded-xl text-xs shrink-0 cursor-pointer ${theme.btnSecondary}`}
                 >
-                  {t("clip.key.regenerate")}
+                  <span className="k-lab">{t("clip.key.regenerate")}</span>
                 </button>
               )}
             </div>
@@ -321,7 +329,7 @@ export const KaonaClipboardPanel: React.FC<{ theme: KaonaClipboardPanelTheme }> 
                   onClick={() => setConfirmRegen(false)}
                   className={`px-3 py-1.5 rounded-xl text-xs cursor-pointer ${theme.btnSecondary}`}
                 >
-                  {t("clip.key.cancel")}
+                  <span className="k-lab">{t("clip.key.cancel")}</span>
                 </button>
                 <button
                   type="button"
@@ -329,7 +337,7 @@ export const KaonaClipboardPanel: React.FC<{ theme: KaonaClipboardPanelTheme }> 
                   onClick={regenerateKey}
                   className={`px-3 py-1.5 rounded-xl text-xs cursor-pointer ${theme.btnPrimary}`}
                 >
-                  {t("clip.key.confirmYes")}
+                  <span className="k-lab">{t("clip.key.confirmYes")}</span>
                 </button>
               </div>
             )}
@@ -360,33 +368,122 @@ export const KaonaClipboardPanel: React.FC<{ theme: KaonaClipboardPanelTheme }> 
                 </div>
               )}
             </div>
-            <div>
-              <h4 className={`text-xs font-semibold mb-1.5 flex items-center gap-1.5 ${theme.textPrimary}`}>
-                {t("clip.peers.title")}
-                <KaonaCounter value={peers.length} className={`px-1.5 rounded-full text-[10px] ${theme.bgSubtle}`} />
-              </h4>
-              {peers.length === 0 ? (
-                <p className={`text-xs ${theme.textMuted}`}>{t("clip.peers.none")}</p>
-              ) : (
-                <div className="flex flex-wrap gap-1.5">
-                  {peers.map((p) => (
-                    <span
-                      key={p.id}
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs ${theme.bgSubtle} ${theme.textPrimary} ${
-                        newPeerIds.has(p.id) ? "kf-peer-join" : ""
-                      }`}
-                    >
-                      <Laptop className="w-3.5 h-3.5" /> {p.deviceName}
-                      {p.ip && p.ip !== p.deviceName && (
-                        <span className={`text-[10px] font-mono ${theme.textMuted}`}>{p.ip}</span>
-                      )}
-                      {p.sameKaonaId && <span className={`text-[10px] ${theme.textMuted}`}>· {t("clip.peers.sameKey")}</span>}
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
           </>
+        )}
+
+        {/* Paired computers (kaona-lan): pairing confirmed on both screens, each item asked for. */}
+        {devices && (
+          <div className="space-y-2">
+            <h4 className={`text-xs font-semibold flex items-center gap-1.5 ${theme.textPrimary}`}>
+              {t("clip.devices.title")}
+              <KaonaCounter value={peers.length} className={`px-1.5 rounded-full text-[10px] ${theme.bgSubtle}`} />
+            </h4>
+            {!devices.persistent && <p className={`text-[11px] ${theme.textMuted}`}>{t("clip.devices.temporary")}</p>}
+            {peers.length === 0 ? (
+              <p className={`text-xs ${theme.textMuted}`}>{t("clip.devices.none")}</p>
+            ) : (
+              <div className="flex flex-wrap gap-1.5">
+                {peers.map((p) => (
+                  <span
+                    key={p.id}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs ${theme.bgSubtle} ${theme.textPrimary} ${
+                      newPeerIds.has(p.id) ? "kf-peer-join" : ""
+                    }`}
+                  >
+                    <Laptop className="w-3.5 h-3.5" /> {p.nickname}
+                    <button
+                      type="button"
+                      disabled={busy}
+                      title={t("clip.devices.remove")}
+                      onClick={() => run(() => bridge.removeDevice(p.id))}
+                      className={`ml-0.5 cursor-pointer ${theme.textMuted}`}
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+            {state?.hubRunning && !devices.pairing && (
+              <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => run(() => bridge.pairStart("qr"))}
+                  className={`px-3 py-1.5 rounded-xl text-xs cursor-pointer ${theme.btnSecondary}`}
+                >
+                  <span className="k-lab">{t("clip.devices.pairLink")}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => run(() => bridge.pairStart("code"))}
+                  className={`px-3 py-1.5 rounded-xl text-xs cursor-pointer ${theme.btnSecondary}`}
+                >
+                  <span className="k-lab">{t("clip.devices.pairCode")}</span>
+                </button>
+              </div>
+            )}
+            {state?.hubRunning && devices.pairing && (
+              <div className={`p-3 flex items-start gap-3 ${theme.bgSubtle}`}>
+                {devices.pairing.qrSvg && (
+                  <img src={svgDataUrl(devices.pairing.qrSvg)} alt="" className="w-24 h-24 rounded-lg bg-white p-1" />
+                )}
+                <div className="space-y-2 flex-1">
+                  <p className={`text-xs ${theme.textSecondary}`}>
+                    {devices.pairing.mode === "qr"
+                      ? t("clip.devices.linkShown")
+                      : t("clip.devices.codeShown", { addresses: devices.addresses.join(", ") })}
+                  </p>
+                  <div className="flex items-center gap-2">
+                    {devices.pairing.mode === "qr" && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => run(() => bridge.pairCopy())}
+                        className={`px-3 py-1.5 rounded-xl text-xs cursor-pointer flex items-center gap-1.5 ${theme.btnSecondary}`}
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                        <span className="k-lab">{t("clip.devices.copyLink")}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => run(() => bridge.pairCancel())}
+                      className={`px-3 py-1.5 rounded-xl text-xs cursor-pointer ${theme.btnSecondary}`}
+                    >
+                      <span className="k-lab">{t("clip.devices.cancel")}</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+            {state?.hubRunning && (
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={joinValue}
+                  onChange={(e) => setJoinValue(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") join();
+                  }}
+                  placeholder={t("clip.devices.joinPlaceholder")}
+                  spellCheck={false}
+                  className={`flex-1 min-w-0 px-3 py-1.5 rounded-xl text-xs ${theme.inputStyle}`}
+                />
+                <button
+                  type="button"
+                  disabled={busy || !joinValue.trim()}
+                  onClick={join}
+                  className={`px-3 py-1.5 rounded-xl text-xs cursor-pointer flex items-center gap-1.5 ${theme.btnPrimary}`}
+                >
+                  <Link2 className="w-3.5 h-3.5" />
+                  <span className="k-lab">{t("clip.devices.join")}</span>
+                </button>
+              </div>
+            )}
+          </div>
         )}
       </section>
 
@@ -404,7 +501,7 @@ export const KaonaClipboardPanel: React.FC<{ theme: KaonaClipboardPanelTheme }> 
             className={`flex-1 px-3 py-2 rounded-xl text-xs outline-none ${theme.inputStyle}`}
           />
           <button type="button" onClick={addText} disabled={busy} className={`px-3 py-2 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer ${theme.btnPrimary}`}>
-            <Plus className="w-3.5 h-3.5" /> {t("clip.add.text")}
+            <Plus className="w-3.5 h-3.5" /> <span className="k-lab">{t("clip.add.text")}</span>
           </button>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -419,7 +516,7 @@ export const KaonaClipboardPanel: React.FC<{ theme: KaonaClipboardPanelTheme }> 
             }
             className={`px-3 py-1.5 rounded-xl text-xs cursor-pointer ${theme.btnSecondary}`}
           >
-            {t("clip.add.files")}
+            <span className="k-lab">{t("clip.add.files")}</span>
           </button>
           <button
             type="button"
@@ -432,11 +529,11 @@ export const KaonaClipboardPanel: React.FC<{ theme: KaonaClipboardPanelTheme }> 
             }
             className={`px-3 py-1.5 rounded-xl text-xs cursor-pointer ${theme.btnSecondary}`}
           >
-            {t("clip.add.paste")}
+            <span className="k-lab">{t("clip.add.paste")}</span>
           </button>
           {!state?.strictLocal && (
             <button type="button" disabled={busy} onClick={() => run(() => bridge.syncCloud())} className={`px-3 py-1.5 rounded-xl text-xs cursor-pointer ${theme.btnSecondary}`}>
-              {t("clip.sync")}
+              <span className="k-lab">{t("clip.sync")}</span>
             </button>
           )}
           <label className={`ml-auto flex items-center gap-1.5 text-xs ${theme.textSecondary}`}>
@@ -510,12 +607,12 @@ export const KaonaClipboardPanel: React.FC<{ theme: KaonaClipboardPanelTheme }> 
                     }}
                     className={`p-1.5 rounded-lg cursor-pointer flex items-center gap-1 ${theme.btnSecondary}`}
                   >
-                    <KaonaConfirmLabel>
+                    <KaonaConfirmLabel className="k-lab">
                       <Copy className="w-3.5 h-3.5" />
                     </KaonaConfirmLabel>
                   </button>
                 )}
-                {peers.length > 0 && (
+                {canSend && (
                   <div className="flex items-center gap-1">
                     {peers.length > 1 && (
                       <KaonaSelect
@@ -525,7 +622,7 @@ export const KaonaClipboardPanel: React.FC<{ theme: KaonaClipboardPanelTheme }> 
                       >
                         {peers.map((p) => (
                           <option key={p.id} value={p.id}>
-                            {p.deviceName}
+                            {p.nickname}
                           </option>
                         ))}
                       </KaonaSelect>
@@ -537,7 +634,7 @@ export const KaonaClipboardPanel: React.FC<{ theme: KaonaClipboardPanelTheme }> 
                       onClick={(e) => void sendToPeer(it, e.currentTarget)}
                       className={`p-1.5 rounded-lg cursor-pointer flex items-center gap-1 ${theme.btnSecondary}`}
                     >
-                      <KaonaConfirmLabel>
+                      <KaonaConfirmLabel className="k-lab">
                         <Send className="w-3.5 h-3.5" />
                       </KaonaConfirmLabel>
                     </button>

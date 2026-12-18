@@ -1,10 +1,9 @@
 // Tests for Kaona Clipboard in Kaona Flow (npm test).
 // Sections 1-5 are ported from Kaona Capture's scripts/check.mts (same module, same hardening);
-// sections 6-9 cover what Kaona Flow adds around it (electron/clipboard-hub.cjs) and a real
-// LAN round trip through the hub.
+// the others cover what Kaona Flow adds around it (electron/clipboard-hub.cjs): the phone drop
+// page, and items between computers over kaona-lan/1 (electron/flow-lan.cjs).
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
-import dgram from "node:dgram";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -14,6 +13,8 @@ import { fileURLToPath } from "node:url";
 
 const req = createRequire(import.meta.url);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+// Addresses of the tests: example.com only, never those of a build.
+req("../electron/services.cjs").configure({ api: "https://api.example.com", relay: "https://relay.example.com" });
 const kc = req("../electron/kaona-clipboard.cjs");
 const hubCjs = req("../electron/clipboard-hub.cjs");
 const { createSecretStore } = req("../electron/secret-store.cjs");
@@ -43,50 +44,20 @@ await test("LAN links: long slug required, expired items refused", () => {
   assert.equal(kc.findLanServableItem(items, "b".repeat(32)), null, "expired item refused");
   assert.equal(kc.isItemExpired({ createdAt: "2000-01-01T00:00:00Z", expiresIn: "forever" }), false);
   assert.equal(kc.isItemExpired({ expiresIn: "7d" }), true, "invalid date = expired");
-  assert.equal(kc.PUBLIC_SHARE_DOMAIN, "https://os.lucasmoreau.fr");
+  assert.equal(kc.PUBLIC_SHARE_DOMAIN, "https://relay.example.com");
 });
 
-// 2. UDP discovery: kaona-localsend-v2, no constant identifier, no hostname by default
-// (Capture test 25, changed in Kaona Flow: per-session tag).
-await test("UDP discovery: per-session HMAC tag (a hint only), no hostname by default", () => {
-  assert.equal(kc.computeLanAccountTag({ syncKey: "" }, "node-1"), "");
-  assert.equal(kc.computeLanAccountTag({ syncKey: "short" }, "node-1"), "");
-  const syncKeyA = "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4";
-  const syncKeyB = "ffffffffffffffffffffffffffffffff";
-  const depsA = { syncKey: syncKeyA, kaonaId: { email: "user@example.com" } };
-  const depsB = { syncKey: syncKeyB, kaonaId: { email: "user@example.com" } };
-  assert.equal(kc.computeLanAccountTag(depsA, ""), "", "no tag without a node id");
-  const tagA = kc.computeLanAccountTag(depsA, "node-1");
-  assert.equal(tagA.length, 24);
-  // The tag follows the node id, drawn again at every hub start: not a stable identifier.
-  assert.notEqual(kc.computeLanAccountTag(depsA, "node-9"), tagA, "a new session gives a new tag");
-  const unsalted = crypto.createHash("sha256").update("user@example.com").digest("hex");
-  assert.notEqual(tagA, unsalted.slice(0, 24), "not an unsalted e-mail hash");
-  const pkt = kc.buildUdpPresencePacket({ nodeId: "node-1", port: 41234, deps: depsA });
-  assert.equal(pkt.proto, "kaona-localsend-v2");
-  assert.equal(pkt.deviceName, undefined, "machine name not broadcast by default");
-  assert.equal(pkt.accountTag, tagA);
-  const withHost = kc.buildUdpPresencePacket({ nodeId: "node-1", port: 41234, deps: { ...depsA, broadcastDeviceName: true } });
-  assert.ok(typeof withHost.deviceName === "string" && withHost.deviceName.length > 0);
-  const same = kc.parseUdpPresencePacket(Buffer.from(JSON.stringify(pkt)), { address: "192.0.2.42" }, "node-2", depsA);
-  assert.equal(same.tagMatches, true, "same key: the tag is a hint");
-  assert.equal(same.sameKaonaId, false, "never « same key » from a packet alone (it can be replayed)");
-  assert.equal(same.proven, false);
-  assert.equal(same.deviceName, "192.0.2.42", "falls back to the source IP");
-  assert.equal(same.ip, "192.0.2.42", "address taken from the packet source, not its content");
-  const other = kc.parseUdpPresencePacket(Buffer.from(JSON.stringify(pkt)), { address: "192.0.2.43" }, "node-2", depsB);
-  assert.equal(other.tagMatches, false);
-  assert.equal(other.sameKaonaId, false);
-  // An old peer (constant tag of kaona-lan-peer-v1) is still listed, unproven.
-  const old = kc.parseUdpPresencePacket(Buffer.from(JSON.stringify({ ...pkt, nodeId: "node-old", accountTag: "0".repeat(24) })), { address: "192.0.2.44" }, "node-2", depsA);
-  assert.equal(old.tagMatches, false);
-  assert.equal(old.sameKaonaId, false);
-  assert.equal(kc.parseUdpPresencePacket(Buffer.from(JSON.stringify(pkt)), { address: "x" }, "node-1", depsA), null, "own packet ignored");
-  assert.equal(
-    kc.parseUdpPresencePacket(Buffer.from(JSON.stringify({ type: "kaona-clipboard-announce", id: "x" })), { address: "x" }, "node-2", depsA),
-    null,
-    "unknown protocol ignored"
-  );
+// 2. Computers reach each other through kaona-lan only: no UDP presence, no unauthenticated push.
+await test("No UDP presence and no unauthenticated push between computers", () => {
+  for (const f of ["electron/kaona-clipboard.cjs", "electron/clipboard-hub.cjs", "electron/flow-lan.cjs"]) {
+    const src = fs.readFileSync(path.join(root, f), "utf8");
+    assert.doesNotMatch(src, /require\(["']dgram["']\)/, `${f} opens no UDP socket`);
+    assert.doesNotMatch(src, /\/api\/lan\/(receive|prove)/, `${f} serves no push route`);
+    assert.doesNotMatch(src, /kaona-localsend/, f);
+  }
+  for (const gone of ["sendItemToLanPeer", "verifyLanPeer", "buildUdpPresencePacket", "parseUdpPresencePacket", "computeLanProof"]) {
+    assert.equal(kc[gone], undefined, `${gone} removed`);
+  }
 });
 
 // 3. Network payloads cannot name local files or internal fields.
@@ -166,10 +137,10 @@ await test("Clipboard wrapper: Electron 45 asynchronous API", async () => {
   assert.equal(cb.legacy, false);
   assert.equal(await cb.writeText("bonjour"), true);
   assert.equal(await cb.readText(), "bonjour");
-  assert.ok(generateQrSvg("https://os.lucasmoreau.fr/clip").startsWith("<svg"));
+  assert.ok(generateQrSvg("https://relay.example.com/clip").startsWith("<svg"));
 });
 
-// 6. Kaona Flow glue: confirm dialog (15 languages), renderer views, peer lookup.
+// 6. Kaona Flow glue: confirm dialog (15 languages), renderer views.
 await test("Flow glue: 60 s confirm dialog in 15 languages, safe renderer views", () => {
   const langs = ["en", "fr", "es", "de", "it", "pt", "nl", "pl", "tr", "ru", "ar", "sv", "ja", "ko", "zh"];
   assert.deepEqual(Object.keys(hubCjs.CONFIRM_I18N).sort(), [...langs].sort());
@@ -193,28 +164,10 @@ await test("Flow glue: 60 s confirm dialog in 15 languages, safe renderer views"
   assert.equal(view.filePath, undefined, "no local path sent to the renderer");
   assert.equal(view.localBridgeUrl, undefined);
   assert.equal(view.thumbnailDataUrl, undefined, "only data:image thumbnails");
-  const peers = [{ id: "node_a", ip: "192.0.2.5", port: 18770 }];
-  assert.equal(hubCjs.findDiscoveredPeer(peers, "node_a").ip, "192.0.2.5");
-  assert.equal(hubCjs.findDiscoveredPeer(peers, "node_b"), null);
-  assert.equal(hubCjs.findDiscoveredPeer(peers, ""), null);
-  // The address is shown, not the port; « same key » needs a proof.
-  const view1 = hubCjs.toRendererPeer({ id: "n", ip: "1.2.3.4", port: 18771, sameKaonaId: true });
-  assert.equal(view1.ip, "1.2.3.4");
-  assert.equal(JSON.stringify(view1).includes("18771"), false, "no port for the renderer");
-  assert.equal(view1.sameKaonaId, false, "no proof, no « same key »");
-  assert.equal(hubCjs.toRendererPeer({ id: "n", ip: "1.2.3.4", proven: true, sameKaonaId: true }).sameKaonaId, true);
-  assert.deepEqual(Object.keys(hubCjs.SEND_CONFIRM_I18N).sort(), [...langs].sort());
-  for (const l of langs) {
-    const o = hubCjs.buildSendConfirmDialogOptions({ deviceName: "PC", ip: "192.0.2.77" }, { title: "notes.txt" }, l);
-    assert.equal(o.buttons.length, 2);
-    assert.equal(o.defaultId, 0, "default answer is Cancel");
-    assert.equal(o.cancelId, 0);
-    assert.ok(o.detail.includes("192.0.2.77"), "the peer's address is shown");
-  }
 });
 
 // Fake Electron for the hub tests.
-function makeFakeElectron({ strictLocal = false, engineDown = false, confirmAnswer = 0, pickedFiles = [], fast = false } = {}) {
+function makeFakeElectron({ strictLocal = false, engineDown = false, confirmAnswer = 0, pickedFiles = [], fast = false, lanPeerAt = () => [] } = {}) {
   const handlers = new Map();
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), "kaona-flow-clip-"));
   const dialogCalls = [];
@@ -242,6 +195,8 @@ function makeFakeElectron({ strictLocal = false, engineDown = false, confirmAnsw
       return { strict_local_only: engine.strictLocal };
     },
     broadcast: () => {},
+    // kaona-lan on the loopback, no mDNS: the other computer's address comes from the test
+    lanOptions: { listAddresses: () => [{ ip: "127.0.0.1" }], advertise: false, browse: async () => lanPeerAt() },
   };
   const invoke = (ch, ...args) => handlers.get(ch)({}, ...args);
   return { deps, handlers, invoke, userData, dialogCalls, writes, engine };
@@ -263,7 +218,8 @@ await test("Flow hub: off by default, fail-closed 100% Local, peers by id only",
     const st = await down.invoke("kaona-flow:clipboard-state");
     assert.equal(st.lanHubEnabled, false, "LAN hub off by default");
     assert.equal(st.hubRunning, false);
-    assert.equal(st.broadcastDeviceName, false, "machine name hidden by default");
+    assert.equal(st.devices.listening, false, "kaona-lan not listening by default");
+    assert.deepEqual(st.devices.peers, []);
     assert.equal(st.strictLocal, true, "unknown engine state = 100% Local");
     await down.invoke("kaona-flow:clipboard-add-text", "hello");
     assert.equal(relayCalls.length, 0, "no relay upload while the engine state is unknown");
@@ -287,13 +243,13 @@ await test("Flow hub: off by default, fail-closed 100% Local, peers by id only",
     };
     await hubNormal.init();
     await normal.invoke("kaona-flow:clipboard-add-text", "hello");
-    assert.ok(relayCalls.some((u) => u === "https://os.lucasmoreau.fr/api/kaona-clipboard/share"));
+    assert.ok(relayCalls.some((u) => u === "https://relay.example.com/api/kaona-clipboard/share"));
     assert.ok(seenHeaders && /^[0-9a-f]{32}$/.test(seenHeaders["X-Kaona-Sync-Key"]), "128-bit sync key");
     assert.equal(seenHeaders.Authorization, undefined, "no Kaona ID bearer sent to the relay");
     const settingsFile = JSON.parse(fs.readFileSync(path.join(normal.userData, "kaona-clipboard.json"), "utf8"));
     assert.equal(settingsFile.lanHubEnabled, false);
 
-    // Hub off: sending to a peer is refused; a made-up peer id is refused.
+    // Sharing off: sending to a computer is refused, an address from the renderer is ignored.
     const items = (await normal.invoke("kaona-flow:clipboard-state")).items;
     assert.equal(items.length, 1);
     assert.equal(items[0].filePath, undefined);
@@ -306,8 +262,8 @@ await test("Flow hub: off by default, fail-closed 100% Local, peers by id only",
   }
 });
 
-// 8. Real LAN round trip: a pushed item waits for the user's answer.
-await test("LAN hub: /api/lan/receive refused without the user's OK, kept after it", async () => {
+// 8. Real HTTP hub: the phone drop page works, nothing else may push an item.
+await test("LAN hub: the QR drop page adds items, the old push routes are gone", async () => {
   const realFetch = globalThis.fetch;
   const fx = makeFakeElectron({ strictLocal: true, confirmAnswer: 0 });
   const hub = hubCjs.createClipboardHub(fx.deps);
@@ -331,36 +287,29 @@ await test("LAN hub: /api/lan/receive refused without the user's OK, kept after 
       if (probe && probe.status === 200 && /text\/html/.test(probe.headers.get("content-type") || "")) port = candidate;
     }
     assert.ok(port, "our LAN hub is listening");
-    // The hub's default answer shows the machine name only if the user allows it.
+    assert.equal(st.devices.listening, true, "kaona-lan listens while sharing is on");
     const about = await (await realFetch(`http://127.0.0.1:${port}/`)).json();
     assert.equal(about.app, "kaona-clipboard-lan");
-    assert.equal(about.deviceName, undefined, "no machine name by default");
+    assert.equal(about.deviceName, undefined, "no machine name");
     assert.equal(JSON.stringify(about).includes(os.hostname()), false);
-    await fx.invoke("kaona-flow:clipboard-set-broadcast-name", true);
-    assert.equal((await (await realFetch(`http://127.0.0.1:${port}/`)).json()).deviceName, os.hostname(), "shown once allowed");
-    await fx.invoke("kaona-flow:clipboard-set-broadcast-name", false);
-    assert.equal((await (await realFetch(`http://127.0.0.1:${port}/`)).json()).deviceName, undefined);
     assert.equal(st.hub.iphoneHubUrl, "", "no relay pairing link in 100% Local");
-    assert.ok(st.hub.dropUrl.includes("/drop/") && /\/drop\/[0-9a-f]{32}$/.test(st.hub.dropUrl), "128-bit drop token");
-    const post = (body, extra = {}) =>
-      realFetch(`http://127.0.0.1:${port}/api/lan/receive`, {
+    assert.ok(/\/drop\/[0-9a-f]{32}$/.test(st.hub.dropUrl), "128-bit drop token");
+    const post = (where, body, extra = {}) =>
+      realFetch(`http://127.0.0.1:${port}${where}`, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...extra },
         body: JSON.stringify(body),
       });
-    // Declined by the user.
-    const refused = await post({ kind: "text", text: "from a peer", deviceName: "Peer" });
-    assert.equal(refused.status, 403);
-    assert.equal(fx.dialogCalls.length, 1, "the user was asked");
-    assert.ok(fx.dialogCalls[0].signal, "dialog has a 60 s abort signal");
-    assert.equal(fx.dialogCalls[0].buttons[1], "Accepter", "dialog in the UI language");
+    // The old push and proof routes store nothing and ask nothing.
+    await post("/api/lan/receive", { kind: "text", text: "from a peer", deviceName: "Peer" });
+    assert.equal((await realFetch(`http://127.0.0.1:${port}/api/lan/prove?c=${"0".repeat(32)}`)).headers.get("content-type").includes("json"), true);
+    assert.equal(fx.dialogCalls.length, 0, "nobody asked");
     assert.equal((await fx.invoke("kaona-flow:clipboard-state")).items.length, 0, "nothing stored");
-    // Cross-origin browser request refused before any dialog.
-    const xo = await post({ kind: "text", text: "x" }, { Origin: "http://evil.example" });
+    // Cross-origin browser request refused.
+    const dropPath = "/drop/" + st.hub.dropUrl.split("/drop/")[1];
+    const xo = await post(dropPath, { kind: "text", text: "x" }, { Origin: "http://evil.example" });
     assert.equal(xo.status, 403);
-    assert.equal(fx.dialogCalls.length, 1);
-    // DNS-rebinding host refused.
-    // (fetch cannot override Host: use node:http.)
+    // DNS-rebinding host refused (fetch cannot override Host: use node:http).
     const rebindStatus = await new Promise((resolve) => {
       const r = http.request({ host: "127.0.0.1", port, path: "/", headers: { Host: "evil.example" } }, (res) => {
         res.resume();
@@ -370,63 +319,17 @@ await test("LAN hub: /api/lan/receive refused without the user's OK, kept after 
       r.end();
     });
     assert.equal(rebindStatus, 403, "foreign Host header refused");
-    // Accepted.
-    fx.deps.dialog.showMessageBox = async (...args) => {
-      fx.dialogCalls.push(args[args.length - 1]);
-      return { response: 1 };
-    };
-    const ok = await post({ kind: "text", text: "from a peer", deviceName: "Peer", filePath: "C:/Windows/win.ini" });
+    // The phone that scanned the QR code drops an item; a remote file path is ignored.
+    const ok = await post(dropPath, { kind: "text", text: "from the phone", filePath: "C:/Windows/win.ini" });
     assert.equal(ok.status, 200);
     const items = (await fx.invoke("kaona-flow:clipboard-state")).items;
     assert.equal(items.length, 1);
-    assert.equal(items[0].textPreview, "from a peer");
+    assert.equal(items[0].textPreview, "from the phone");
     assert.equal(items[0].kind, "text", "a remote filePath is ignored");
   } finally {
     await fx.invoke("kaona-flow:clipboard-set-hub", false);
-    fs.rmSync(fx.userData, { recursive: true, force: true });
-  }
-});
-
-// 9. The UDP presence actually sent on the network carries no machine name.
-await test("LAN hub: UDP presence on the wire has no hostname by default", async () => {
-  const fx = makeFakeElectron({ strictLocal: true });
-  const hub = hubCjs.createClipboardHub(fx.deps);
-  await hub.init();
-  const sock = dgram.createSocket({ type: "udp4", reuseAddr: true });
-  const got = [];
-  // Windows can reserve a UDP range that covers 53318 (Hyper-V / WinNAT, `netsh int ipv4 show
-  // excludedportrange protocol=udp`): then the bind fails, and the packet is checked alone below.
-  const bound = await new Promise((r) => {
-    sock.once("error", () => r(false));
-    sock.bind(53318, () => r(true));
-  });
-  sock.on("message", (m) => {
-    try {
-      const d = JSON.parse(String(m));
-      if (d.proto === "kaona-localsend-v2") got.push(d);
-    } catch {}
-  });
-  try {
-    await fx.invoke("kaona-flow:clipboard-set-hub", true);
-    for (let i = 0; bound && i < 40 && got.length === 0; i++) await new Promise((r) => setTimeout(r, 100));
-    if (got.length === 0) {
-      console.log(
-        bound
-          ? "    (no broadcast received on this machine's loopback: checked through buildUdpPresencePacket only)"
-          : "    (UDP 53318 reserved by Windows on this machine: checked through buildUdpPresencePacket only)"
-      );
-    } else {
-      const hostname = os.hostname();
-      for (const p of got) {
-        assert.equal(p.deviceName, undefined);
-        assert.ok(!JSON.stringify(p).includes(hostname), "hostname absent from the packet");
-      }
-    }
-  } finally {
-    try {
-      sock.close();
-    } catch {}
-    await fx.invoke("kaona-flow:clipboard-set-hub", false);
+    assert.equal((await fx.invoke("kaona-flow:clipboard-state")).devices.listening, false, "off: kaona-lan stops listening");
+    await hub.shutdown();
     fs.rmSync(fx.userData, { recursive: true, force: true });
   }
 });
@@ -475,16 +378,21 @@ await test("100% Local reaches a running hub without the Clipboard tab", async (
     await hub.init();
     await fx.invoke("kaona-flow:clipboard-set-hub", true);
     let port = 0;
+    let dropPath = "";
     for (let i = 0; i < 60 && !port; i++) {
       await new Promise((r) => setTimeout(r, 50));
       const st = await fx.invoke("kaona-flow:clipboard-state");
       const token = String(st.hub?.dropUrl || "").split("/drop/")[1];
       const probe = token ? await realFetch(`http://127.0.0.1:${st.hub.lanPort}/drop/${token}`).catch(() => null) : null;
-      if (probe && probe.status === 200 && /text\/html/.test(probe.headers.get("content-type") || "")) port = st.hub.lanPort;
+      if (probe && probe.status === 200 && /text\/html/.test(probe.headers.get("content-type") || "")) {
+        port = st.hub.lanPort;
+        dropPath = `/drop/${token}`;
+      }
     }
     assert.ok(port);
+    // an item dropped from the phone while the tab is closed
     const push = (text) =>
-      realFetch(`http://127.0.0.1:${port}/api/lan/receive`, {
+      realFetch(`http://127.0.0.1:${port}${dropPath}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ kind: "text", text }),
@@ -500,7 +408,7 @@ await test("100% Local reaches a running hub without the Clipboard tab", async (
     assert.equal(relay.length, before, "no relay call once 100% Local is on");
   } finally {
     globalThis.fetch = realFetch;
-    hub.stop();
+    await hub.shutdown();
     fs.rmSync(fx.userData, { recursive: true, force: true });
   }
 });
@@ -691,101 +599,78 @@ await test("a new relay key is used at once and kept; fingerprint shared with th
   }
 });
 
-// 16. « same key » needs a live proof bound to the peer's address,
-// and sending to a peer without one waits for the user's OK.
-await test("challenge-response proof; unproven peers need a confirmation", async () => {
-  const depsA = { syncKey: "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4" };
-  const c = "0123456789abcdef0123456789abcdef";
-  assert.equal(kc.computeLanProof(depsA, c, "192.0.2.5").length, 64);
-  assert.notEqual(kc.computeLanProof(depsA, c, "192.0.2.5"), kc.computeLanProof(depsA, c, "192.0.2.6"), "bound to the responder's address");
-  assert.equal(kc.computeLanProof(depsA, c, "::ffff:192.0.2.5"), kc.computeLanProof(depsA, c, "192.0.2.5"));
-  assert.equal(kc.computeLanProof(depsA, "not-a-challenge", "192.0.2.5"), "");
-  assert.equal(kc.computeLanProof({ syncKey: "" }, c, "192.0.2.5"), "", "no proof without a key");
-
-  // A proof is kept only while the peer stays at the same address and port, with a matching tag.
-  const base = { id: "node_a", ip: "192.0.2.5", port: 18770, tagMatches: true, proven: false, sameKaonaId: false };
-  const prev = { ...base, proven: true, sameKaonaId: true };
-  assert.equal(kc.mergeDiscoveredPeer(prev, base).sameKaonaId, true);
-  assert.equal(kc.mergeDiscoveredPeer(prev, { ...base, ip: "192.0.2.9" }).sameKaonaId, false, "moved: proof dropped");
-  assert.equal(kc.mergeDiscoveredPeer(prev, { ...base, port: 18771 }).sameKaonaId, false);
-  assert.equal(kc.mergeDiscoveredPeer(prev, { ...base, tagMatches: false }).sameKaonaId, false, "key changed: proof dropped");
-  assert.equal(kc.mergeDiscoveredPeer(undefined, base).sameKaonaId, false);
-
+// 16. Two computers: paired by code on both screens, an item sent arrives after one OK, and in
+// 100% Local nothing goes to the relay on either side.
+await test("kaona-lan: paired computers exchange an item after one OK, nothing to the relay in 100% Local", async () => {
   const realFetch = globalThis.fetch;
-  const relayKeys = [];
+  const relayCalls = [];
   globalThis.fetch = async (url, init) => {
-    if (!String(url).startsWith("https://")) return realFetch(url, init);
-    if (init?.headers?.["X-Kaona-Sync-Key"]) relayKeys.push(init.headers["X-Kaona-Sync-Key"]);
-    return { ok: false, json: async () => ({}) };
-  };
-  const realInfo = kc.getLanHubInfo;
-  const realSend = kc.sendItemToLanPeer;
-  const fx = makeFakeElectron({ strictLocal: false, confirmAnswer: 0 });
-  try {
-    await hubCjs.createClipboardHub(fx.deps).init();
-    await fx.invoke("kaona-flow:clipboard-add-text", "for a peer");
-    const hubKey = relayKeys.at(-1);
-    assert.match(hubKey, /^[0-9a-f]{32}$/);
-    await fx.invoke("kaona-flow:clipboard-set-hub", true);
-    let port = 0;
-    for (let i = 0; i < 60 && !port; i++) {
-      await new Promise((r) => setTimeout(r, 50));
-      const st = await fx.invoke("kaona-flow:clipboard-state");
-      const token = String(st.hub?.dropUrl || "").split("/drop/")[1];
-      const candidate = st.hub?.lanPort;
-      if (!token || !candidate) continue;
-      const probe = await realFetch(`http://127.0.0.1:${candidate}/drop/${token}`).catch(() => null);
-      if (probe && probe.status === 200 && /text\/html/.test(probe.headers.get("content-type") || "")) port = candidate;
+    if (String(url).startsWith("https://")) {
+      relayCalls.push(String(url));
+      return { ok: false, json: async () => ({}) };
     }
-    assert.ok(port, "our LAN hub is listening");
-    // The hub proves its key, bound to the address it was reached on; a wrong key fails.
-    assert.equal(await kc.verifyLanPeer({ ip: "127.0.0.1", port }, { syncKey: hubKey }, realFetch), true);
-    assert.equal(await kc.verifyLanPeer({ ip: "127.0.0.1", port }, { syncKey: "f".repeat(32) }, realFetch), false);
-    assert.equal(await kc.verifyLanPeer({ ip: "127.0.0.1", port }, { syncKey: "" }, realFetch), false);
-    const bad = await realFetch(`http://127.0.0.1:${port}/api/lan/prove?c=zz`);
-    assert.equal(bad.status, 404, "malformed challenge refused");
+    return realFetch(url, init);
+  };
+  const toAddr = (a) => ({ host: a.split(":")[0], port: Number(a.split(":")[1]) });
+  let bAddrs = [];
+  let aAddrs = [];
+  const A = makeFakeElectron({ strictLocal: true, confirmAnswer: 1, lanPeerAt: () => bAddrs });
+  const B = makeFakeElectron({ strictLocal: true, confirmAnswer: 1, lanPeerAt: () => aAddrs });
+  const hubA = hubCjs.createClipboardHub(A.deps);
+  const hubB = hubCjs.createClipboardHub(B.deps);
+  await hubA.init();
+  await hubB.init();
+  try {
+    // Sharing off: no pairing.
+    assert.equal((await B.invoke("kaona-flow:clipboard-pair-start", "code")).ok, false);
+    await A.invoke("kaona-flow:clipboard-set-hub", true);
+    await B.invoke("kaona-flow:clipboard-set-hub", true);
+    assert.deepEqual(await B.invoke("kaona-flow:clipboard-pair-start", "code"), { ok: true });
+    const stB = await B.invoke("kaona-flow:clipboard-state");
+    assert.equal(stB.devices.pairing.mode, "code");
+    bAddrs = stB.devices.addresses.map(toAddr);
+    aAddrs = (await A.invoke("kaona-flow:clipboard-state")).devices.addresses.map(toAddr);
+    const paired = await A.invoke("kaona-flow:clipboard-pair-code", stB.devices.addresses[0]);
+    assert.equal(paired.ok, true, JSON.stringify(paired));
+    for (let i = 0; i < 100 && (await B.invoke("kaona-flow:clipboard-state")).devices.peers.length === 0; i++) await new Promise((r) => setTimeout(r, 20));
+    const peerB = (await A.invoke("kaona-flow:clipboard-state")).devices.peers[0];
+    assert.ok(peerB, "A knows B");
+    assert.equal(A.dialogCalls.length, 1, "one pairing question on A");
+    assert.equal(B.dialogCalls.length, 1, "one pairing question on B");
 
-    // Sending: an unproven peer asks first (with its address), a proven one does not.
-    const itemId = (await fx.invoke("kaona-flow:clipboard-state")).items[0].id;
-    const sent = [];
-    kc.sendItemToLanPeer = async (...args) => {
-      sent.push(args);
-      return { ok: true };
-    };
-    kc.getLanHubInfo = (d) => ({
-      ...realInfo(d),
-      peers: [
-        { id: "node_u", deviceName: "Fake", ip: "192.0.2.66", port: 18770, tagMatches: true, proven: false, sameKaonaId: false },
-        { id: "node_p", deviceName: "Mine", ip: "192.0.2.67", port: 18770, tagMatches: true, proven: true, sameKaonaId: true },
-      ],
-    });
-    const asked = fx.dialogCalls.length;
-    const declined = await fx.invoke("kaona-flow:clipboard-send-peer", { itemId, peerId: "node_u" });
-    assert.equal(declined.ok, false);
-    assert.equal(declined.canceled, true);
-    assert.equal(sent.length, 0, "nothing sent without the user's OK");
-    assert.equal(fx.dialogCalls.length, asked + 1);
-    assert.ok(fx.dialogCalls.at(-1).detail.includes("192.0.2.66"));
-    assert.equal(fx.dialogCalls.at(-1).buttons[1], "Envoyer", "dialog in the UI language");
-    const proven = await fx.invoke("kaona-flow:clipboard-send-peer", { itemId, peerId: "node_p" });
-    assert.equal(proven.ok, true);
-    assert.equal(fx.dialogCalls.length, asked + 1, "no dialog for a proven peer");
-    fx.deps.dialog.showMessageBox = async (...args) => {
-      fx.dialogCalls.push(args[args.length - 1]);
-      return { response: 1 };
-    };
-    const accepted = await fx.invoke("kaona-flow:clipboard-send-peer", { itemId, peerId: "node_u" });
-    assert.equal(accepted.ok, true);
-    assert.equal(sent.length, 2);
-    assert.equal(sent[1][1], "192.0.2.66");
-    const view = (await fx.invoke("kaona-flow:clipboard-state")).hub.peers;
-    assert.deepEqual(view.map((p) => [p.id, p.ip, p.sameKaonaId]), [["node_u", "192.0.2.66", false], ["node_p", "192.0.2.67", true]]);
+    const longText = "bonjour B\n" + "x".repeat(20000);
+    await A.invoke("kaona-flow:clipboard-add-text", longText);
+    const itemId = (await A.invoke("kaona-flow:clipboard-state")).items[0].id;
+    // An id that is not a paired computer gets nothing.
+    assert.equal((await A.invoke("kaona-flow:clipboard-send-peer", { itemId, peerId: "ab".repeat(32) })).ok, false);
+    const sent = await A.invoke("kaona-flow:clipboard-send-peer", { itemId, peerId: peerB.id });
+    assert.deepEqual(sent, { ok: true });
+    let itemsB = [];
+    for (let i = 0; i < 100 && itemsB.length === 0; i++) {
+      await new Promise((r) => setTimeout(r, 20));
+      itemsB = (await B.invoke("kaona-flow:clipboard-state")).items;
+    }
+    assert.equal(itemsB.length, 1);
+    assert.equal(itemsB[0].kind, "text");
+    assert.equal(itemsB[0].textPreview, longText.slice(0, 600), "the renderer sees the preview");
+    const storedB = JSON.parse(fs.readFileSync(path.join(B.userData, "Kaona Shared", "clipboard", "items.json"), "utf8"));
+    assert.equal(fs.readFileSync(storedB[0].filePath, "utf8"), longText, "the whole text arrives, not its preview");
+    assert.equal(B.dialogCalls.length, 2, "B was asked once about the item");
+    assert.ok(B.dialogCalls[1].signal, "the question ends by itself after 60 s");
+    assert.equal(B.dialogCalls[1].buttons[1], "Accepter", "in the UI language");
+    assert.equal(relayCalls.length, 0, "100% Local: nothing to the relay on either side");
+
+    // Removed on B: A can no longer send.
+    const peerA = (await B.invoke("kaona-flow:clipboard-state")).devices.peers[0];
+    assert.equal((await B.invoke("kaona-flow:clipboard-remove-device", peerA.id)).ok, true);
+    assert.equal((await A.invoke("kaona-flow:clipboard-send-peer", { itemId, peerId: peerB.id })).ok, false);
+    assert.equal(B.dialogCalls.length, 3, "only the removal was asked, never the item");
   } finally {
-    kc.getLanHubInfo = realInfo;
-    kc.sendItemToLanPeer = realSend;
     globalThis.fetch = realFetch;
-    await fx.invoke("kaona-flow:clipboard-set-hub", false);
-    fs.rmSync(fx.userData, { recursive: true, force: true });
+    await hubA.shutdown();
+    await hubB.shutdown();
+    fs.rmSync(A.userData, { recursive: true, force: true });
+    fs.rmSync(B.userData, { recursive: true, force: true });
   }
 });
 
@@ -873,5 +758,5 @@ await test("Relay: sync key and relay token only, never a Kaona ID session; 20 M
   }
 });
 
-console.log(`\n${passed}/18 passed.`);
+console.log(`\n${passed}/17 passed.`);
 process.exit(0);

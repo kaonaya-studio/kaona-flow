@@ -1,0 +1,21 @@
+{
+  "note": "Identical copy in every app that uses it. Change it in one place, then copy it with scripts/sync-lan.mjs --from.",
+  "files": {
+    "electron/lan/channel.cjs": "a943296e5fa68aa9a7f3ec615f5087ef27886f0d0a33ad7773cdf720815fe1b0",
+    "electron/lan/frames.cjs": "b13654cb6dc164dc51d9e16f748a434d5de0485c5a5be7d242354f1492ac2dda",
+    "electron/lan/interfaces.cjs": "fd2828d57085477ec9ec7d0b41acd82e36c4861fe14ec9bb8096a0266f2017c8",
+    "electron/lan/mdns.cjs": "066bb606028a75f517ea73c65296968b7194993cfd6d7b07dda3723a09371d75",
+    "electron/lan/node.cjs": "3095e60e1a57fbfe1fd3f32da459437f591ed4ab9d4f4e39b6a54df2b3bc371c",
+    "electron/lan/pairing.cjs": "f39b3bdc9417912968a75e83ad8426a8c7333d4d2d6b25f4311a0582654b6e06",
+    "electron/lan/paths.cjs": "847c40db4609769b45ba3bab48e2a1a1cc60711e266098d44e4ce61b1125e714",
+    "electron/lan/share-link.cjs": "70c8f50dbc4398888c1a111b1ab15306622ad060ec0cac007ec02b5003497313",
+    "electron/lan/share-policy.cjs": "23962fb91480e15bbf408ec3a5145eb6310a925065c5eb67840808fbcb4d557a",
+    "electron/lan/store.cjs": "784212472722d108613c90eb83f596f21e26ba107ae382296bafb25827a510c3",
+    "electron/lan/transfer.cjs": "6889bdae22ca095e7cfa4c126d8ac88e38117dd92eae2c8b7ee3e2ea178b0cc5",
+    "electron/lan/x509.cjs": "15914293081ed20ab42864a4283caf56981ad078095a0db5072320e3a4113dcc",
+    "electron/share/lan-transport.cjs": "14d8b820c479760fadd8119fbf63a82d3cc110e2fd904c4933ede3ff3c38fb87",
+    "electron/share/share-client.cjs": "c5f319d7d82fd6fcab767b65e298de71ded55c56e4e03b490b8c5de312b02687",
+    "scripts/check-share-policy.mjs": "a3cc11470000f79458bf8fbd4b40632711f7494d3195bd3d53622c373e00e986",
+    "scripts/sync-lan.mjs": "0e147f7e29098df0d6fd29b03a0fd05ea14700a9b2538e4b3cdb47f703fea09b"
+  }
+}
