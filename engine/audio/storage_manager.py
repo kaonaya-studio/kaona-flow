@@ -5,7 +5,7 @@ Solves unbounded `.wav` accumulation in `data/audio/` (e.g., 2.26 GB for 1,678 W
   1. Lossless-perceptual speech compression via PyAV `libopus` (`28 kbps` VBR @ 16/24 kHz mono) — ~12x smaller,
      natively playable in Chromium/Electron `<audio>` tags AND decodable back to 16 kHz float32 for Whisper retry.
   2. Atomic SQLite path updates across `history` and `conferences` (`audio/foo.wav` -> `audio/foo.opus`),
-     never touching active `recoverable_dictations` or `voice_clones`.
+     never touching active `recoverable_dictations`.
   3. Configurable retention policy (`audio_retention_days`: 0 = Forever, 7 / 30 / 90 days) that removes expired
      audio blobs while preserving 100% of text transcripts, summaries, and metadata forever.
 """

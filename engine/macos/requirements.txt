@@ -7,7 +7,6 @@ uvicorn[standard]>=0.32.0
 websockets>=13.0
 httpx>=0.27.0
 aiohttp
-edge-tts
 pydantic>=2.9.0
 python-dotenv>=1.0.1
 sounddevice>=0.5.1
@@ -21,8 +20,7 @@ pyobjc-framework-ApplicationServices
 pyobjc-framework-Vision
 keyring
 pyobjc-framework-AVFoundation
-# Voice clone studio (Kokoro-82M) & Studio Voice GTCRN on the CPU of the Apple chip
+# Studio Voice GTCRN on the CPU of the Apple chip
 onnxruntime
-kokoro-onnx
 av
 qrcode

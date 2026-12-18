@@ -3,7 +3,7 @@ Kaona Suite Local Bridge & Gouverneur Dynamique de VRAM GPU.
 
 Permet à tous les logiciels de la suite Kaona installés sur le poste (`Kaona Capture`, `Kaona Wheel`,
 `Kaona Video`, `Kaona PDF`, `Kaona Darkroom`, `Kaona Create`, `Kaona Sample`, `Kaona OS`) de partager
-l'unique moteur GPU local de Kaona Speech (Faster-Whisper + Kokoro TTS) sur `127.0.0.1:18765/api/suite/*`
+l'unique moteur GPU local de Kaona Speech (Faster-Whisper) sur `127.0.0.1:18765/api/suite/*`
 sans jamais charger un second modèle vocal en VRAM, et libère automatiquement la VRAM au repos ou sous
 forte pression mémoire de la carte graphique.
 """
@@ -66,14 +66,12 @@ class KaonaSuiteBridgeManager:
             "token": token,
             "capabilities": [
                 "asr_transcribe",
-                "neural_tts_gpu",
                 "deterministic_polish",
                 "vram_governor",
             ],
             "endpoints": {
                 "status": "/api/suite/status",
                 "transcribe": "/api/suite/transcribe",
-                "tts": "/api/suite/tts",
                 "vram_release": "/api/suite/vram/release",
             },
         }
@@ -162,29 +160,22 @@ class KaonaSuiteBridgeManager:
                 }
             )
 
-    def release_all_vram(self, whisper_engine: Any, voice_cloner: Any, reason: str = "manual") -> Dict[str, Any]:
+    def release_all_vram(self, whisper_engine: Any, reason: str = "manual") -> Dict[str, Any]:
         freed_whisper = False
-        freed_kokoro = False
         try:
             if whisper_engine is not None:
                 freed_whisper = bool(whisper_engine.unload_vram())
         except Exception:
             pass
-        try:
-            if voice_cloner is not None and hasattr(voice_cloner, "unload_vram"):
-                freed_kokoro = bool(voice_cloner.unload_vram())
-        except Exception:
-            pass
         gc.collect()
         with self._lock:
-            if freed_whisper or freed_kokoro:
+            if freed_whisper:
                 self._auto_hibernations_count += 1
                 self._last_hibernation_reason = reason
         gpu_after = self.query_gpu_vram(force=True)
         return {
             "ok": True,
             "freed_whisper": freed_whisper,
-            "freed_kokoro": freed_kokoro,
             "reason": reason,
             "gpu": gpu_after,
         }
@@ -192,33 +183,22 @@ class KaonaSuiteBridgeManager:
     def govern_idle_vram(
         self,
         engine_state: str,
-        vc_call_active: bool,
         whisper_engine: Any,
-        voice_cloner: Any,
         settings: Dict[str, Any],
     ) -> Optional[Dict[str, Any]]:
         """
         Called periodically when Kaona Speech is idle:
-        1. Unloads Kokoro TTS CUDA session after 180s of inactivity outside a voice call.
-        2. Unloads Whisper after `vram_idle_unload_minutes` (if > 0).
-        3. Immediately yields VRAM if `vram_auto_yield_pressure` is True and GPU free VRAM < 1400 MB.
+        1. Unloads Whisper after `vram_idle_unload_minutes` (if > 0).
+        2. Immediately yields VRAM if `vram_auto_yield_pressure` is True and GPU free VRAM < 1400 MB.
         """
-        if engine_state != "idle" or vc_call_active:
+        if engine_state != "idle":
             return None
 
         now = time.time()
         freed_any = False
         reason = None
 
-        # 1. Auto-hibernate Kokoro TTS after 3 minutes idle
-        if voice_cloner is not None and getattr(voice_cloner, "_kokoro", None) is not None:
-            last_tts = float(getattr(voice_cloner, "last_used_ts", 0.0) or 0.0)
-            if last_tts > 0 and (now - last_tts) >= 180.0:
-                if voice_cloner.unload_vram():
-                    freed_any = True
-                    reason = "kokoro_idle_3m"
-
-        # 2. Auto-hibernate Whisper after N minutes idle (if configured; default 0 = stay warm, auto-yield handles GPU pressure)
+        # 1. Auto-hibernate Whisper after N minutes idle (if configured; default 0 = stay warm, auto-yield handles GPU pressure)
         idle_mins = int(settings.get("vram_idle_unload_minutes", 0) or 0)
         if idle_mins > 0 and whisper_engine is not None and getattr(whisper_engine, "_model", None) is not None:
             last_asr = float(getattr(whisper_engine, "last_used_ts", 0.0) or 0.0)
@@ -227,16 +207,13 @@ class KaonaSuiteBridgeManager:
                     freed_any = True
                     reason = f"idle_{idle_mins}m"
 
-        # 3. High GPU pressure auto-yield (< 1400 MB free VRAM while sibling app renders)
+        # 2. High GPU pressure auto-yield (< 1400 MB free VRAM while sibling app renders)
         if bool(settings.get("vram_auto_yield_pressure", True)):
-            has_loaded = (
-                (whisper_engine is not None and getattr(whisper_engine, "_model", None) is not None)
-                or (voice_cloner is not None and getattr(voice_cloner, "_kokoro", None) is not None)
-            )
+            has_loaded = whisper_engine is not None and getattr(whisper_engine, "_model", None) is not None
             if has_loaded:
                 gpu = self.query_gpu_vram(force=False)
                 if gpu.get("available") and 0 < int(gpu.get("free_mb", 9999)) < 1400:
-                    return self.release_all_vram(whisper_engine, voice_cloner, reason="gpu_pressure_yield")
+                    return self.release_all_vram(whisper_engine, reason="gpu_pressure_yield")
 
         if freed_any:
             with self._lock:
@@ -248,13 +225,11 @@ class KaonaSuiteBridgeManager:
     def get_bridge_status(
         self,
         whisper_engine: Any,
-        voice_cloner: Any,
         settings: Dict[str, Any],
     ) -> Dict[str, Any]:
         gpu = self.query_gpu_vram(force=False)
         w_st = whisper_engine.get_status() if whisper_engine is not None else {}
-        k_loaded = bool(voice_cloner is not None and getattr(voice_cloner, "_kokoro", None) is not None)
-        kaona_vram_mb = int(w_st.get("estimated_vram_mb", 0)) + (240 if k_loaded else 0)
+        kaona_vram_mb = int(w_st.get("estimated_vram_mb", 0))
         saved_vs_unoptimized_mb = max(0, (1850 + 2048) - kaona_vram_mb)
         with self._lock:
             recent = list(self._recent_calls)
@@ -274,7 +249,6 @@ class KaonaSuiteBridgeManager:
             "vram_saved_mb": saved_vs_unoptimized_mb,
             "whisper_loaded": bool(w_st.get("loaded")),
             "whisper_compute_type": w_st.get("compute_type", "int8_float16"),
-            "kokoro_loaded": k_loaded,
             "gpu": gpu,
             "total_suite_requests": total_reqs,
             "connected_apps": connected_apps,

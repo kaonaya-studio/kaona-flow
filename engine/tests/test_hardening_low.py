@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 class GeminiKeyNotInUrlTests(unittest.TestCase):
     def test_no_api_key_in_any_gemini_url(self):
-        for rel in ("engine/brain/llm_polish.py", "engine/brain/voice_companion.py"):
+        for rel in ("engine/brain/llm_polish.py",):
             src = (ROOT / rel).read_text(encoding="utf-8")
             self.assertNotIn("?key=", src, rel)
             self.assertIn("x-goog-api-key", src, rel)

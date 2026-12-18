@@ -45,7 +45,6 @@ export const FloatingPill: React.FC = () => {
     | "conference"
     | "quick_rephrase"
     | "selection_qa"
-    | "voice_companion"
   >("dictation");
   const [variationIndex, setVariationIndex] = useState<number>(0);
   const [variationStyleLabel, setVariationStyleLabel] = useState<string>("");
@@ -296,14 +295,6 @@ export const FloatingPill: React.FC = () => {
               setLivePartial(data.partial);
             }
             setLiveCorrected(Boolean(data.corrected));
-          } else if (data.type === "mcp_speak_alert") {
-            if (data.audio_base64) {
-              try {
-                const mime = data.audio_mime || "audio/wav";
-                const a = new Audio(`data:${mime};base64,${data.audio_base64}`);
-                a.play().catch(() => {});
-              } catch {}
-            }
           } else if (data.type === "recoverable_updated") {
             if (data.recoverable?.id) {
               setRecoverableToast(data.recoverable);
@@ -509,7 +500,6 @@ export const FloatingPill: React.FC = () => {
 
   const isHiddenByModeSetting =
     streamerDiscreetMode ||
-    mode === "voice_companion" ||
     (state !== "idle" &&
       (mode === "conference" ? !showPillInConference : !showPillInDictation));
 

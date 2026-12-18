@@ -5,7 +5,7 @@ Features:
   - Atomic live SQLite hot-backup (`sqlite3.Connection.backup`) so exports are 100% consistent
     even while Kaona Speech is running in the background.
   - Packages SQLite (`dictionary`, `snippets`, `style_profiles`, `notes`, `history`, `conferences`,
-    `speaker_voiceprints`, `settings`) + `voice_clones/` + optional `audio/` (`.opus` / `.wav`).
+    `speaker_voiceprints`, `settings`) + optional `audio/` (`.opus` / `.wav`).
   - Optional zero-dependency authenticated password encryption (`KAONABAK2` envelope; `KAONABAK1` still read):
       * `PBKDF2-HMAC-SHA256` (600,000 iterations stored in the header; 210,000 for v1, 64-byte split key: 256-bit `enc_key` + 256-bit `mac_key`)
       * Keyed `BLAKE2b-512` counter-mode keystream XORed at C speed via NumPy (`uint8`)
@@ -46,7 +46,6 @@ PBKDF2_ITERS_V1 = 210_000
 # écrit dans l'en-tête v2 (et couvert par le HMAC) ; les archives v1 restent lisibles.
 PBKDF2_ITERS = 600_000
 PBKDF2_ITERS_MAX = 5_000_000
-VOICE_CLONES_DIR = DATA_DIR / "voice_clones"
 AUTO_SNAPSHOT_DIR = USER_VAULT_DIR / "backups"
 
 
@@ -154,15 +153,12 @@ def get_vault_summary(db: Any) -> Dict[str, Any]:
     target_db = Path(getattr(db, "db_path", DB_PATH))
     db_bytes = target_db.stat().st_size if target_db.exists() else 0
     audio_cnt, audio_bytes = _dir_stats(AUDIO_DIR)
-    clones_cnt, clones_bytes = _dir_stats(VOICE_CLONES_DIR)
     snaps_cnt, snaps_bytes = _dir_stats(AUTO_SNAPSHOT_DIR)
     return {
         "counts": counts,
         "db_size_mb": round(db_bytes / 1_048_576.0, 2),
         "audio_files": audio_cnt,
         "audio_size_mb": round(audio_bytes / 1_048_576.0, 2),
-        "voice_clone_files": clones_cnt,
-        "voice_clones_size_mb": round(clones_bytes / 1_048_576.0, 2),
         "local_snapshots": snaps_cnt,
         "local_snapshots_mb": round(snaps_bytes / 1_048_576.0, 2),
         "strict_local_only": bool(db.get_settings().get("strict_local_only", False)),
@@ -173,7 +169,6 @@ def create_vault_backup(
     db: Any,
     app_version: str = "2.6.1",
     include_audio: bool = False,
-    include_voice_clones: bool = True,
     password: Optional[str] = None,
 ) -> Tuple[bytes, str, Dict[str, Any]]:
     """
@@ -216,21 +211,13 @@ def create_vault_backup(
             "hostname": hostname,
             "encrypted": bool(password and password.strip()),
             "include_audio": bool(include_audio),
-            "include_voice_clones": bool(include_voice_clones),
             "counts": summary["counts"],
         }
 
         zip_buf = io.BytesIO()
         audio_added = 0
-        clones_added = 0
         with zipfile.ZipFile(zip_buf, mode="w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
             zf.write(snap_sqlite, arcname="kaona_flow.sqlite")
-            if include_voice_clones and VOICE_CLONES_DIR.exists():
-                for f in VOICE_CLONES_DIR.rglob("*"):
-                    if f.is_file():
-                        rel = f.relative_to(VOICE_CLONES_DIR).as_posix()
-                        zf.write(f, arcname=f"voice_clones/{rel}")
-                        clones_added += 1
             if include_audio and AUDIO_DIR.exists():
                 for f in AUDIO_DIR.rglob("*"):
                     if f.is_file():
@@ -238,7 +225,6 @@ def create_vault_backup(
                         zf.write(f, arcname=f"audio/{rel}")
                         audio_added += 1
             manifest["audio_files_included"] = audio_added
-            manifest["voice_clone_files_included"] = clones_added
             zf.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2))
 
         raw_zip = zip_buf.getvalue()
@@ -414,22 +400,12 @@ def restore_vault_backup(
             src_sqlite.write_bytes(zf.read("kaona_flow.sqlite"))
 
             # Safe path-traversal-proof extraction of optional media folders
-            restored_clones = 0
             restored_audio = 0
             for member in names:
                 norm = member.replace("\\", "/").lstrip("/")
                 if ".." in norm.split("/"):
                     continue
-                if norm.startswith("voice_clones/") and not norm.endswith("/"):
-                    rel = norm[len("voice_clones/") :]
-                    if rel:
-                        dest = _inside(VOICE_CLONES_DIR, rel)
-                        if dest is not None:
-                            if mode == "replace" or not dest.exists():
-                                dest.parent.mkdir(parents=True, exist_ok=True)
-                                dest.write_bytes(zf.read(member))
-                                restored_clones += 1
-                elif norm.startswith("audio/") and not norm.endswith("/"):
+                if norm.startswith("audio/") and not norm.endswith("/"):
                     rel = norm[len("audio/") :]
                     if rel:
                         dest = _inside(AUDIO_DIR, rel)
@@ -492,7 +468,6 @@ def restore_vault_backup(
             "mode": mode,
             "pre_restore_snapshot": pre_snap,
             "restored_counts": restored_counts,
-            "restored_voice_clones": restored_clones,
             "restored_audio_files": restored_audio,
             "summary": get_vault_summary(db),
         }

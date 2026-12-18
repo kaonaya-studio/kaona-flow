@@ -613,8 +613,6 @@ export interface VaultSummary {
   db_size_mb: number;
   audio_files: number;
   audio_size_mb: number;
-  voice_clone_files: number;
-  voice_clones_size_mb: number;
   local_snapshots: number;
   local_snapshots_mb: number;
   strict_local_only: boolean;

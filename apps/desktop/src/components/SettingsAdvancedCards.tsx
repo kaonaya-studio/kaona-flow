@@ -1241,7 +1241,6 @@ export const SovereigntyVaultAndUipiCards: React.FC<
         method: "POST",
         body: JSON.stringify({
           include_audio: includeAudio,
-          include_voice_clones: true,
           password: exportPassword.trim() || null,
         }),
       });

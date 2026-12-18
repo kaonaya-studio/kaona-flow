@@ -90,7 +90,6 @@ from engine.osbind import (
 )
 from engine.brain.asr_whisper import LocalWhisperEngine
 from engine.brain.llm_polish import LLMPolishEngine, TranslationUnavailable, is_untranslated
-from engine.brain.voice_companion import VoiceCompanionEngine
 from engine.brain.prompts import (
     VOICE_COMMANDS_CATALOG,
     _strip_whisper_hallucinations_and_loops,
@@ -196,7 +195,6 @@ class KaonaCoordinator:
             vram_saver_mode=bool(settings.get("vram_saver_mode", True)),
         )
         self.llm = LLMPolishEngine()
-        self.voice_companion = VoiceCompanionEngine()
         self.suite_bridge = KaonaSuiteBridgeManager()
         self.studio_voice = StudioVoiceEnhancer()
         self.memory = KaonaMemoryEngine(self.db)
@@ -595,9 +593,7 @@ class KaonaCoordinator:
                 try:
                     res = self.suite_bridge.govern_idle_vram(
                         engine_state=self.state,
-                        vc_call_active=bool(getattr(self.voice_companion, "call_active", False)),
                         whisper_engine=self.whisper,
-                        voice_cloner=getattr(self.voice_companion, "voice_cloner", None),
                         settings=self.db.get_settings(),
                     )
                     if res:
@@ -1604,7 +1600,7 @@ class KaonaCoordinator:
             if int(110 * sx) <= rel_x <= int(610 * sx) and int(20 * sy) <= rel_y <= int(310 * sy):
                 return True
 
-        if (self.state in ("listening", "processing", "injected") and self.current_mode != "voice_companion") or self._cached_show_pill_outside_dictation:
+        if (self.state in ("listening", "processing", "injected")) or self._cached_show_pill_outside_dictation:
             return int(140 * sx) <= rel_x <= int(580 * sx) and int(180 * sy) <= rel_y <= int(336 * sy)
         return False
 
@@ -1712,14 +1708,13 @@ class KaonaCoordinator:
                     state_just_activated = (
                         cur_state != "idle"
                         and last_seen_state == "idle"
-                        and self.current_mode != "voice_companion"
                     )
                     if state_just_activated and self._cached_show_pill_in_dictation:
                         self._pill_overlay_visible = True
                     last_seen_state = cur_state
 
                     should_show_pill = (
-                        (cur_state != "idle" and self.current_mode != "voice_companion" and self._cached_show_pill_in_dictation)
+                        (cur_state != "idle" and self._cached_show_pill_in_dictation)
                         or (cur_state == "idle" and self._cached_show_pill_outside_dictation)
                         or self._pill_overlay_visible
                         or (time.time() < self._pill_fallback_popup_until)
@@ -5911,7 +5906,6 @@ async def get_status():
         "voiceprints_count": len(coordinator.db.list_speaker_voiceprints()),
         "suite_bridge": coordinator.suite_bridge.get_bridge_status(
             coordinator.whisper,
-            getattr(coordinator.voice_companion, "voice_cloner", None),
             settings,
         ),
         "studio_voice": coordinator.studio_voice.get_status(
@@ -6660,7 +6654,6 @@ async def api_save_keys(payload: ApiKeysInput):
         del updates["GEMINI_API_KEY"]
     coordinator.llm._gemini_depleted_key = None
     coordinator.llm.last_cloud_warning = None
-    coordinator.voice_companion._xai_depleted_key = None
     return coordinator.db.save_api_keys(updates)
 
 
@@ -6668,7 +6661,6 @@ async def api_save_keys(payload: ApiKeysInput):
 async def api_clear_keys(key: Optional[str] = None):
     coordinator.llm._gemini_depleted_key = None
     coordinator.llm.last_cloud_warning = None
-    coordinator.voice_companion._xai_depleted_key = None
     return coordinator.db.clear_api_keys(key)
 
 
@@ -7032,514 +7024,6 @@ async def api_mobile_transcribe(payload: MobileTranscribeInput):
     return await _handle_mobile_transcribe_payload(payload.model_dump())
 
 
-# ------------------------------------------------------------------
-# Salon Vocal IA Temps Réel (Mode 1 Bêta : voix temps réel + modèle de pointe)
-# ------------------------------------------------------------------
-class VoiceCompanionChatInput(BaseModel):
-    text: str
-    brain_id: str = "gemini_argon"
-    voice_id: str = "gemini:Fola"
-    speech_rate: str = "+6%"
-    include_context: bool = True
-    asr_latency_ms: int = 0
-    replace_last_turn: bool = False
-    was_interrupted: bool = False
-    privacy_mode: bool = False
-    zero_api_key: bool = False
-    persona_id: str = "natural"
-    roundtable_mode: bool = False
-    roundtable_brain_a: str = "gemini_argon"
-    roundtable_voice_a: str = "gemini:Fola"
-    roundtable_brain_b: str = "claude_max_opus"
-    roundtable_voice_b: str = "gemini:Cleo"
-    roundtable_style: str = "clash_constructif"
-
-
-class VoiceCompanionRecordStopInput(BaseModel):
-    brain_id: str = "gemini_argon"
-    voice_id: str = "gemini:Fola"
-    speech_rate: str = "+6%"
-    include_context: bool = True
-    privacy_mode: bool = False
-    zero_api_key: bool = False
-    persona_id: str = "natural"
-    roundtable_mode: bool = False
-    roundtable_brain_a: str = "gemini_argon"
-    roundtable_voice_a: str = "gemini:Fola"
-    roundtable_brain_b: str = "claude_max_opus"
-    roundtable_voice_b: str = "gemini:Cleo"
-    roundtable_style: str = "clash_constructif"
-
-
-class VoiceCompanionTTSInput(BaseModel):
-    text: str
-    voice_id: str = "gemini:Fola"
-    speech_rate: str = "+6%"
-
-
-@app.get("/api/voice-companion/status")
-async def api_voice_companion_status():
-    return coordinator.voice_companion.get_status()
-
-
-@app.post("/api/voice-companion/clear")
-async def api_voice_companion_clear():
-    msgs = coordinator.voice_companion.clear_history()
-    return {"ok": True, "messages": msgs}
-
-
-@app.post("/api/voice-companion/record/start")
-async def api_voice_companion_record_start(
-    voice_id: str = "gemini:Fola",
-    brain_id: str = "gemini_argon",
-):
-    with coordinator._lock:
-        if coordinator.state == "listening" and coordinator.current_mode == "conference":
-            raise HTTPException(
-                status_code=409,
-                detail="Une conférence est actuellement en cours d'enregistrement.",
-            )
-        coordinator.state = "listening"
-        coordinator.current_mode = "voice_companion"
-        coordinator.recorder.start_recording()
-
-    # Pre-warm Gemini Live WebSocket in the background WHILE the user is speaking (saves ~575ms handshake!)
-    try:
-        api_keys = coordinator.db.get_api_keys()
-        gem_key = (api_keys.get("GEMINI_API_KEY") or "").strip()
-        if gem_key and voice_id.startswith("gemini:"):
-            v_name = voice_id.split(":", 1)[1].strip() or "Fola"
-            t_budget = 128 if brain_id == "gemini_argon" else 0
-            asyncio.create_task(
-                coordinator.voice_companion.prewarm_gemini_live_ws_async(
-                    api_key=gem_key,
-                    voice_name=v_name,
-                    thinking_budget=t_budget,
-                )
-            )
-    except Exception:
-        pass
-
-    # Refresh live UIA screen context (`ax_context`, `selected_text`, `cursor_before_text`) in background
-    def _refresh_vc_screen_context() -> None:
-        try:
-            ext_win = coordinator.last_external_win_info or get_active_window_info()
-            target_hwnd = ext_win.get("hwnd")
-            uia_ctx = try_read_uia_selection_and_context()
-            ax_terms = extract_window_ax_context(target_hwnd, max_ms=42) if target_hwnd else []
-            with coordinator._lock:
-                if uia_ctx.get("selected_text"):
-                    coordinator.selected_context = uia_ctx.get("selected_text")
-                if uia_ctx.get("before_text"):
-                    coordinator.cursor_before_text = uia_ctx.get("before_text")
-                if ax_terms:
-                    coordinator.current_ax_context = ax_terms
-        except Exception:
-            pass
-
-    threading.Thread(target=_refresh_vc_screen_context, daemon=True, name="VcCtxEnrich").start()
-
-    coordinator.ws_manager.broadcast_threadsafe(
-        {
-            "type": "state_changed",
-            "state": "listening",
-            "mode": "voice_companion",
-            "app_name": "Salon Vocal IA",
-            "window_title": "Appel en direct actif (Écoute permanente)…",
-            "style_id": "default",
-            "style_name": "Salon Vocal IA",
-        }
-    )
-    return {"ok": True, "state": "listening"}
-
-
-@app.post("/api/voice-companion/call/trim-preroll")
-async def api_voice_companion_call_trim_preroll():
-    kept = coordinator.recorder.trim_voice_call_preroll(keep_seconds=0.45)
-    return {"ok": True, "kept_chunks": kept}
-
-
-@app.post("/api/voice-companion/call/pop-transcribe")
-async def api_voice_companion_call_pop_transcribe():
-    """
-    Pops the latest speech segment from the continuous full-duplex call stream
-    WITHOUT stopping `recorder._is_recording`, and transcribes it locally.
-    """
-    audio_16k, duration_sec = coordinator.recorder.pop_voice_call_utterance()
-    if audio_16k.size < 1600:
-        return {"ok": False, "reason": "too_short", "text": "", "asr_latency_ms": 0}
-
-    settings = coordinator.db.get_settings()
-    dict_items = coordinator.db.list_dictionary()
-    snippets = coordinator.db.list_snippets()
-
-    raw_text, asr_latency_ms = await asyncio.to_thread(
-        coordinator.whisper.transcribe,
-        audio_16k,
-        dict_items,
-        settings.get("whisper_language", "fr+en"),
-        [],
-    )
-    clean_text, _ = apply_deterministic_rules(raw_text or "", dict_items, snippets)
-    spoken_query = (clean_text or raw_text or "").strip()
-    if not spoken_query:
-        return {"ok": False, "reason": "empty_speech", "text": "", "asr_latency_ms": asr_latency_ms}
-
-    coordinator.voice_companion.cancel_active_stream()
-    return {
-        "ok": True,
-        "text": spoken_query,
-        "duration_sec": duration_sec,
-        "asr_latency_ms": asr_latency_ms,
-    }
-
-
-@app.post("/api/voice-companion/call/stop")
-async def api_voice_companion_call_stop():
-    coordinator.voice_companion.cancel_active_stream()
-    with coordinator._lock:
-        coordinator.recorder.cancel_recording()
-        coordinator.state = "idle"
-        coordinator.current_mode = "dictation"
-    coordinator.ws_manager.broadcast_threadsafe({"type": "state_changed", "state": "idle"})
-    return {"ok": True, "state": "idle"}
-
-
-@app.post("/api/voice-companion/record/stop")
-async def api_voice_companion_record_stop(payload: VoiceCompanionRecordStopInput):
-    with coordinator._lock:
-        audio_16k, wav_rel_path, duration_sec, _ = coordinator.recorder.stop_recording()
-        coordinator.state = "idle"
-        coordinator.current_mode = "dictation"
-
-    # In Privacy Mode, immediately shred any WAV file written to disk so zero audio ever persists!
-    if payload.privacy_mode and wav_rel_path:
-        try:
-            (DATA_DIR / wav_rel_path).unlink(missing_ok=True)
-        except Exception:
-            pass
-
-    coordinator.ws_manager.broadcast_threadsafe({"type": "state_changed", "state": "idle"})
-
-    if audio_16k.size < 1600:
-        return {"ok": False, "reason": "too_short", "message": "Enregistrement trop court."}
-
-    settings = coordinator.db.get_settings()
-    api_keys = coordinator.db.get_api_keys()
-    dict_items = coordinator.db.list_dictionary()
-    snippets = coordinator.db.list_snippets()
-
-    raw_text, asr_latency_ms = await asyncio.to_thread(
-        coordinator.whisper.transcribe,
-        audio_16k,
-        dict_items,
-        settings.get("whisper_language", "fr+en"),
-        [],
-    )
-    clean_text, _ = apply_deterministic_rules(raw_text or "", dict_items, snippets)
-    spoken_query = (clean_text or raw_text or "").strip()
-    if not spoken_query:
-        return {"ok": False, "reason": "empty_speech", "message": "Aucune parole détectée."}
-
-    active_ctx: Optional[Dict[str, Any]] = None
-    if payload.include_context and not payload.privacy_mode:
-        hist = coordinator.db.list_history(limit=1)
-        last_dict = hist[0].get("polished_text", "") if hist else ""
-        ext_win = coordinator.last_external_win_info or {}
-        vision_ocr = (coordinator.last_vision_capture or {}).get("ocr_text", "") if coordinator.vision_aware_active else ""
-        active_ctx = {
-            "app_name": ext_win.get("app_name") or "",
-            "window_title": ext_win.get("window_title") or "",
-            "selected_text": coordinator.selected_context or "",
-            "cursor_before": coordinator.cursor_before_text or "",
-            "ax_terms": list(coordinator.current_ax_context or [])[:35],
-            "context_basket": list(coordinator.context_basket or [])[:4],
-            "vision_ocr": vision_ocr,
-            "last_dictation": last_dict,
-        }
-
-    if not payload.privacy_mode:
-        coordinator.ws_manager.broadcast_threadsafe(
-            {
-                "type": "vc_user_transcript_ready",
-                "text": spoken_query,
-                "asr_latency_ms": asr_latency_ms,
-            }
-        )
-
-    turn = await coordinator.voice_companion.chat_turn(
-        user_text=spoken_query,
-        llm_engine=coordinator.llm,
-        settings=settings,
-        api_keys=api_keys,
-        brain_id=payload.brain_id,
-        voice_id=payload.voice_id,
-        speech_rate=payload.speech_rate,
-        active_context=active_ctx,
-        asr_latency_ms=asr_latency_ms,
-        privacy_mode=payload.privacy_mode,
-        zero_api_key=payload.zero_api_key,
-        persona_id=payload.persona_id,
-        roundtable_mode=payload.roundtable_mode,
-        roundtable_brain_a=payload.roundtable_brain_a,
-        roundtable_voice_a=payload.roundtable_voice_a,
-        roundtable_brain_b=payload.roundtable_brain_b,
-        roundtable_voice_b=payload.roundtable_voice_b,
-        roundtable_style=payload.roundtable_style,
-        on_pcm_chunk=coordinator.ws_manager.broadcast_threadsafe,
-    )
-    if not payload.privacy_mode:
-        coordinator.ws_manager.broadcast_threadsafe({"type": "voice_companion_turn", **turn})
-    return {"ok": True, **turn}
-
-
-@app.post("/api/voice-companion/chat")
-async def api_voice_companion_chat(payload: VoiceCompanionChatInput):
-    settings = coordinator.db.get_settings()
-    api_keys = coordinator.db.get_api_keys()
-    active_ctx: Optional[Dict[str, Any]] = None
-    if payload.include_context and not payload.privacy_mode:
-        hist = coordinator.db.list_history(limit=1)
-        last_dict = hist[0].get("polished_text", "") if hist else ""
-        ext_win = coordinator.last_external_win_info or {}
-        vision_ocr = (coordinator.last_vision_capture or {}).get("ocr_text", "") if coordinator.vision_aware_active else ""
-        active_ctx = {
-            "app_name": ext_win.get("app_name") or "",
-            "window_title": ext_win.get("window_title") or "",
-            "selected_text": coordinator.selected_context or "",
-            "cursor_before": coordinator.cursor_before_text or "",
-            "ax_terms": list(coordinator.current_ax_context or [])[:35],
-            "context_basket": list(coordinator.context_basket or [])[:4],
-            "vision_ocr": vision_ocr,
-            "last_dictation": last_dict,
-        }
-    turn = await coordinator.voice_companion.chat_turn(
-        user_text=payload.text,
-        llm_engine=coordinator.llm,
-        settings=settings,
-        api_keys=api_keys,
-        brain_id=payload.brain_id,
-        voice_id=payload.voice_id,
-        speech_rate=payload.speech_rate,
-        active_context=active_ctx,
-        asr_latency_ms=payload.asr_latency_ms,
-        replace_last_turn=payload.replace_last_turn,
-        was_interrupted=payload.was_interrupted,
-        privacy_mode=payload.privacy_mode,
-        zero_api_key=payload.zero_api_key,
-        persona_id=payload.persona_id,
-        roundtable_mode=payload.roundtable_mode,
-        roundtable_brain_a=payload.roundtable_brain_a,
-        roundtable_voice_a=payload.roundtable_voice_a,
-        roundtable_brain_b=payload.roundtable_brain_b,
-        roundtable_voice_b=payload.roundtable_voice_b,
-        roundtable_style=payload.roundtable_style,
-        on_pcm_chunk=coordinator.ws_manager.broadcast_threadsafe,
-    )
-    if not payload.privacy_mode:
-        coordinator.ws_manager.broadcast_threadsafe({"type": "voice_companion_turn", **turn})
-    return {"ok": True, **turn}
-
-
-@app.post("/api/voice-companion/tts")
-async def api_voice_companion_tts(payload: VoiceCompanionTTSInput):
-    api_keys = coordinator.db.get_api_keys()
-    audio_b64, audio_mime, tts_ms = await coordinator.voice_companion.synthesize_speech_mp3_b64(
-        text=payload.text,
-        voice_id=payload.voice_id,
-        rate=payload.speech_rate,
-        api_key=api_keys.get("GEMINI_API_KEY"),
-    )
-    return {
-        "ok": True,
-        "audio_mp3_base64": audio_b64,
-        "audio_mime": audio_mime,
-        "tts_latency_ms": tts_ms,
-    }
-
-
-# ------------------------------------------------------------------
-# Studio Clonage Vocal Zero-Shot 100 % Local (ONNX / CUDA / CPU)
-# ------------------------------------------------------------------
-class VoiceCloneCreateInput(BaseModel):
-    name: str
-    audio_base64: str
-    filename: str = "reference.wav"
-    language: str = "fr-fr"
-    description: str = ""
-
-
-class VoiceCloneRecordCreateInput(BaseModel):
-    name: str
-    language: str = "fr-fr"
-    description: str = ""
-
-
-class VoiceCloneTuneInput(BaseModel):
-    clone_id: str
-    name: Optional[str] = None
-    pitch_semitones: Optional[float] = None
-    warmth_db: Optional[float] = None
-    presence_db: Optional[float] = None
-    speed: Optional[float] = None
-    language: Optional[str] = None
-
-
-class VoiceClonePreviewInput(BaseModel):
-    clone_id: str
-    text: str
-    speed: Optional[float] = None
-
-
-@app.get("/api/voice-clone/status")
-async def api_voice_clone_status():
-    cloner = coordinator.voice_companion.voice_cloner
-    if cloner is None:
-        return {"ok": False, "error": "Moteur de clonage non initialisé."}
-    return cloner.get_studio_status()
-
-
-@app.post("/api/voice-clone/create")
-async def api_voice_clone_create(payload: VoiceCloneCreateInput):
-    cloner = coordinator.voice_companion.voice_cloner
-    if cloner is None:
-        raise HTTPException(status_code=500, detail="Moteur de clonage local indisponible.")
-    try:
-        raw_b64 = payload.audio_base64.strip()
-        if "," in raw_b64 and raw_b64.startswith("data:"):
-            raw_b64 = raw_b64.split(",", 1)[1]
-        raw_bytes = base64.b64decode(raw_b64)
-        created = await asyncio.to_thread(
-            cloner.create_clone_from_audio,
-            payload.name,
-            raw_bytes,
-            payload.filename,
-            payload.language,
-            payload.description,
-            coordinator.whisper,
-        )
-        return {
-            "ok": True,
-            "clone": created,
-            "clones": cloner.clones,
-            "voices": coordinator.voice_companion.get_all_voices(),
-        }
-    except Exception as err:
-        raise HTTPException(status_code=400, detail=str(err))
-
-
-@app.post("/api/voice-clone/record/start")
-async def api_voice_clone_record_start():
-    with coordinator._lock:
-        coordinator.state = "listening"
-        coordinator.current_mode = "voice_clone"
-        coordinator.recorder.start_recording()
-    return {"ok": True, "state": "listening"}
-
-
-@app.post("/api/voice-clone/record/stop-and-clone")
-async def api_voice_clone_record_stop(payload: VoiceCloneRecordCreateInput):
-    cloner = coordinator.voice_companion.voice_cloner
-    if cloner is None:
-        raise HTTPException(status_code=500, detail="Moteur de clonage local indisponible.")
-    with coordinator._lock:
-        audio_16k, wav_rel_path, duration_sec, _ = coordinator.recorder.stop_recording()
-        coordinator.state = "idle"
-        coordinator.current_mode = "dictation"
-    coordinator.ws_manager.broadcast_threadsafe({"type": "state_changed", "state": "idle"})
-    if audio_16k.size < 1600 * 2 or not wav_rel_path:
-        raise HTTPException(status_code=400, detail="Enregistrement trop court (parle au moins 3 à 6 secondes).")
-    wav_full = DATA_DIR / wav_rel_path
-    st_vc = coordinator.db.get_settings()
-    if bool(st_vc.get("studio_voice_enabled", False)):
-        try:
-            mic_nm = (coordinator.recorder.get_status().get("active_device") or {}).get("name")
-            enh_16k, _ = await asyncio.to_thread(
-                coordinator.studio_voice.enhance_16k,
-                audio_16k,
-                float(st_vc.get("studio_voice_strength", 0.85)),
-                mic_nm,
-            )
-            pcm16_vc = np.clip(enh_16k * 32767.0, -32768, 32767).astype(np.int16)
-            wavfile.write(str(wav_full), 16000, pcm16_vc)
-        except Exception:
-            pass
-    raw_bytes = wav_full.read_bytes()
-    created = await asyncio.to_thread(
-        cloner.create_clone_from_audio,
-        payload.name,
-        raw_bytes,
-        "micro_maudio_air192.wav",
-        payload.language,
-        payload.description or "Cloné en direct depuis le micro M-Audio AIR 192|4.",
-        coordinator.whisper,
-    )
-    return {
-        "ok": True,
-        "clone": created,
-        "clones": cloner.clones,
-        "voices": coordinator.voice_companion.get_all_voices(),
-    }
-
-
-@app.post("/api/voice-clone/tune")
-async def api_voice_clone_tune(payload: VoiceCloneTuneInput):
-    cloner = coordinator.voice_companion.voice_cloner
-    if cloner is None:
-        raise HTTPException(status_code=500, detail="Moteur de clonage local indisponible.")
-    try:
-        updated = cloner.update_clone_tuning(
-            clone_id=payload.clone_id,
-            name=payload.name,
-            pitch_semitones=payload.pitch_semitones,
-            warmth_db=payload.warmth_db,
-            presence_db=payload.presence_db,
-            speed=payload.speed,
-            language=payload.language,
-        )
-        return {
-            "ok": True,
-            "clone": updated,
-            "clones": cloner.clones,
-            "voices": coordinator.voice_companion.get_all_voices(),
-        }
-    except Exception as err:
-        raise HTTPException(status_code=400, detail=str(err))
-
-
-@app.post("/api/voice-clone/preview")
-async def api_voice_clone_preview(payload: VoiceClonePreviewInput):
-    cloner = coordinator.voice_companion.voice_cloner
-    if cloner is None:
-        raise HTTPException(status_code=500, detail="Moteur de clonage local indisponible.")
-    b64_wav, mime, tts_ms, _ = await asyncio.to_thread(
-        cloner.synthesize_clone_sync,
-        payload.text,
-        payload.clone_id,
-        payload.speed,
-    )
-    return {
-        "ok": True,
-        "audio_mp3_base64": b64_wav,
-        "audio_mime": mime,
-        "tts_latency_ms": tts_ms,
-        "provider": cloner._kokoro_provider,
-    }
-
-
-@app.delete("/api/voice-clone/{clone_id}")
-async def api_voice_clone_delete(clone_id: str):
-    cloner = coordinator.voice_companion.voice_cloner
-    if cloner is None:
-        raise HTTPException(status_code=500, detail="Moteur de clonage local indisponible.")
-    deleted = cloner.delete_clone(clone_id)
-    return {
-        "ok": deleted,
-        "clones": cloner.clones,
-        "voices": coordinator.voice_companion.get_all_voices(),
-    }
-
-
 class PasteTextInput(BaseModel):
     text: str
 
@@ -7559,13 +7043,6 @@ class SuiteTranscribeInput(BaseModel):
     polish: bool = True
 
 
-class SuiteTtsInput(BaseModel):
-    text: str
-    voice_id: str = "clone:kokoro_siwis"
-    speed: float = 1.0
-    play_immediately: bool = False
-
-
 class SuiteActionInput(BaseModel):
     action: str
     mode: str = "dictation"
@@ -7579,7 +7056,6 @@ async def api_suite_status(request: Request):
     settings = coordinator.db.get_settings()
     return coordinator.suite_bridge.get_bridge_status(
         coordinator.whisper,
-        getattr(coordinator.voice_companion, "voice_cloner", None),
         settings,
     )
 
@@ -7590,7 +7066,6 @@ async def api_suite_vram_release(request: Request):
     res = await asyncio.to_thread(
         coordinator.suite_bridge.release_all_vram,
         coordinator.whisper,
-        getattr(coordinator.voice_companion, "voice_cloner", None),
         f"manual:{caller}",
     )
     return res
@@ -7651,53 +7126,6 @@ async def api_suite_transcribe(payload: SuiteTranscribeInput, request: Request):
                 tmp_path.unlink()
             except Exception:
                 pass
-
-
-@app.post("/api/suite/tts")
-async def api_suite_tts(payload: SuiteTtsInput, request: Request):
-    t0 = time.perf_counter()
-    caller = request.headers.get("x-kaona-app", "kaona-suite-client")
-    if not bool(coordinator.db.get_settings().get("suite_bridge_enabled", True)):
-        raise HTTPException(status_code=403, detail="Le Pont Kaona Suite est désactivé dans les paramètres.")
-    cloner = getattr(coordinator.voice_companion, "voice_cloner", None)
-    strict_local = bool(coordinator.db.get_settings().get("strict_local_only", False))
-
-    if payload.voice_id.startswith("clone:") and cloner is not None:
-        b64_wav, mime, tts_ms, _ = await asyncio.to_thread(
-            cloner.synthesize_clone_sync,
-            payload.text,
-            payload.voice_id,
-            float(payload.speed),
-        )
-    elif strict_local:
-        # En mode 100 % local strict, pas de synthèse cloud (Gemini/Edge TTS)
-        raise HTTPException(
-            status_code=403,
-            detail="Mode 100 % Local Strict actif : seules les voix clonées locales sont autorisées pour la synthèse."
-        )
-    else:
-        api_keys = coordinator.db.get_api_keys()
-        b64_wav, mime, tts_ms = await coordinator.voice_companion.synthesize_speech_mp3_b64(
-            text=payload.text,
-            voice_id=payload.voice_id,
-            api_key=api_keys.get("GEMINI_API_KEY"),
-        )
-    coordinator.suite_bridge.record_suite_call(caller, "/api/suite/tts", int((time.perf_counter() - t0) * 1000))
-    if payload.play_immediately and b64_wav:
-        coordinator.ws_manager.broadcast_threadsafe(
-            {
-                "type": "mcp_speak_alert",
-                "text": payload.text,
-                "audio_base64": b64_wav,
-                "audio_mime": mime,
-            }
-        )
-    return {
-        "ok": bool(b64_wav),
-        "audio_base64": b64_wav,
-        "audio_mime": mime,
-        "tts_latency_ms": tts_ms,
-    }
 
 
 @app.post("/api/suite/action")
@@ -7987,7 +7415,6 @@ async def api_diarization_download():
 # ------------------------------------------------------------------
 class VaultExportInput(BaseModel):
     include_audio: bool = False
-    include_voice_clones: bool = True
     password: Optional[str] = None
 
 
@@ -8015,7 +7442,6 @@ async def api_vault_export(payload: VaultExportInput):
             coordinator.db,
             KAONA_VERSION,
             payload.include_audio,
-            payload.include_voice_clones,
             payload.password,
         )
         return {

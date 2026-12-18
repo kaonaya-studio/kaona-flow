@@ -546,45 +546,6 @@ class AudioRecorder:
             wf.writeframes(pcm16.tobytes())
         return audio_16k, f"audio/{rec_id}", round(duration_sec, 2)
 
-    def trim_voice_call_preroll(self, keep_seconds: float = 0.45) -> int:
-        """
-        In continuous full-duplex Voice Call mode, keeps `self._is_recording = True` 100% of the time
-        and trims `self._recorded_chunks` down to the last `keep_seconds` (~22 chunks) right when speech
-        onset is detected, so earlier silence/playback is discarded while preserving the first syllable.
-        """
-        keep_chunks = max(6, int(keep_seconds / 0.02))
-        with self._lock:
-            if not self._is_recording:
-                self._is_recording = True
-            if len(self._recorded_chunks) > keep_chunks:
-                self._recorded_chunks = list(self._recorded_chunks[-keep_chunks:])
-            self._streamed_chunk_idx = 0
-            self._wal_chunk_idx = 0
-            return len(self._recorded_chunks)
-
-    def pop_voice_call_utterance(self) -> Tuple[np.ndarray, float]:
-        """
-        Atomically pops the currently accumulated voice call audio and resamples to 16kHz float32
-        WITHOUT ever stopping `self._is_recording` or closing the microphone stream!
-        """
-        with self._lock:
-            if not self._is_recording:
-                self._is_recording = True
-            chunks = list(self._recorded_chunks)
-            # Keep 6 chunks (120ms) of overlap in case the user immediately resumes speaking
-            self._recorded_chunks = list(self._recorded_chunks[-6:]) if len(self._recorded_chunks) > 6 else []
-            self._streamed_chunk_idx = 0
-            self._wal_chunk_idx = 0
-            sr = self._device_samplerate or 48000
-        if not chunks:
-            return np.zeros(0, dtype=np.float32), 0.0
-        raw_audio = np.concatenate(chunks, axis=0).astype(np.float32)
-        duration_sec = float(raw_audio.size) / float(sr)
-        if duration_sec < 0.16:
-            return np.zeros(0, dtype=np.float32), round(duration_sec, 2)
-        audio_16k = self._resample_and_normalize(raw_audio, sr)
-        return audio_16k, round(duration_sec, 2)
-
     def cancel_recording(self) -> Tuple[Optional[str], float]:
         """
         Cancels the active recording. If >= 0.8s of speech was recorded before cancellation,

@@ -2,7 +2,7 @@
 
 Quand le mode strict est actif, toute connexion sortante vers une adresse non locale est
 refusée au niveau socket (getaddrinfo + connect). Cela couvre d'un coup httpx, aiohttp,
-websockets, edge-tts, urllib… sans dépendre de chaque appelant.
+websockets, urllib… sans dépendre de chaque appelant.
 
 Adresses autorisées : boucle locale, réseaux privés RFC 1918, lien-local, VPN maillé
 (100.64.0.0/10), ULA IPv6. Le reste lève `StrictLocalBlocked` (sous-classe d'OSError, donc

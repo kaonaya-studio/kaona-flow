@@ -285,24 +285,6 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
       ),
     },
     {
-      id: "voice_companion",
-      nav: { tab: "voice_companion" },
-      target: '[data-kaona-action="nav:voice_companion"]',
-      title: isFr ? "Salon vocal IA" : "AI Voice Lounge",
-      text: isFr
-        ? "Une conversation parlée avec une IA, en temps réel. Choisis une voix et un cerveau (cloud avec ta clé, ou local)."
-        : "A spoken, real-time conversation with an AI. Pick a voice and a brain (cloud with your key, or local).",
-    },
-    {
-      id: "voice_clone",
-      nav: { tab: "voice_clone" },
-      target: '[data-kaona-action="nav:voice_clone"]',
-      title: isFr ? "Clone de voix" : "Voice Clone",
-      text: isFr
-        ? "Crée une voix à partir d'un court extrait audio ou de ton micro. Tout se passe sur ton ordinateur."
-        : "Create a voice from a short audio clip or your microphone. It all runs on your computer.",
-    },
-    {
       id: "conference",
       nav: { tab: "conference" },
       target: '[data-kaona-action="nav:conference"]',

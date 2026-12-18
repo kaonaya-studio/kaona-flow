@@ -1169,8 +1169,7 @@ html[data-theme="light"] .ktoast {
 }
 
 /* light-text-overrides:start
-   Light theme: white and pastel text colours written for the dark theme (Voice Lounge, Voice
-   Clone, meetings, accents) get a dark equivalent with at least 4.5:1 on light surfaces.
+   Light theme: white and pastel text colours written for the dark theme (meetings, accents) get a dark equivalent with at least 4.5:1 on light surfaces.
    Elements on a solid dark or saturated background, and what they contain, keep the colour of
    their utility class: the last two rules give it back with revert-layer. .kf-on-dark marks an
    element whose dark background is drawn by another element (the settings tab pill).

@@ -38,8 +38,7 @@ const FR_TO_EN: Record<string, string> = {
   "Texte développé à coller au curseur": "Expanded text pasted at cursor",
   "Ex: contact@exemple.fr": "E.g. hello@example.com",
 
-  // Voice Clone & Voice Lounge & Conference
-  "Créer un nouveau Clone Vocal Zero-Shot": "Create a New Zero-Shot Voice Clone",
+  // Conference
   "GPU Local": "Local GPU",
   "Coller / Compacter un échange": "Paste / Compact Transcript",
   "Fermer l'import": "Close import",

@@ -12,7 +12,6 @@ Exposes the user's live vocal context to coding & productivity agents:
   - `list_conferences` & `get_conference`: Read structured meeting summaries, hybrid notes, and speaker turns
   - `create_voice_note`: Save a structured note into Kaona Speech (synced via Kaona ID)
   - `add_dictionary_word`: Teach Kaona Speech new codebase terms, product names, or phonetic corrections
-  - `speak_alert`: Speak a short non-intrusive voice notification aloud when an agent finishes a background job
 """
 
 from __future__ import annotations
@@ -119,17 +118,6 @@ MCP_TOOLS_SCHEMA: List[Dict[str, Any]] = [
                 "category": {"type": "string", "default": "tech"},
             },
             "required": ["word"],
-        },
-    },
-    {
-        "name": "speak_alert",
-        "description": "Speak a short voice notification aloud via Kaona Speech's neural/cloned TTS engine (e.g. when finishing a long build).",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "message": {"type": "string", "description": "Short natural sentence to speak aloud (max 240 chars)."},
-            },
-            "required": ["message"],
         },
     },
 ]
@@ -258,15 +246,6 @@ class KaonaMCPDispatcher:
             cat = str(args.get("category") or "tech").strip()
             item = self.db.upsert_dictionary_word(word=word, replacement=rep, category=cat, source="mcp")
             return json.dumps({"ok": True, "item": item}, ensure_ascii=False, indent=2)
-
-        if name == "speak_alert":
-            msg = str(args.get("message") or "").strip()[:260]
-            if not msg:
-                return json.dumps({"ok": False, "error": "Empty message"})
-            live = _call_running_engine("POST", "/api/suite/tts", {"text": msg, "play_immediately": True})
-            if live is not None:
-                return json.dumps({"ok": True, "spoken": msg, "engine": live}, ensure_ascii=False)
-            return json.dumps({"ok": False, "error": "Kaona Speech desktop engine is not currently running."}, ensure_ascii=False)
 
         raise ValueError(f"Unknown MCP tool: {name}")
 

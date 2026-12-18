@@ -14,10 +14,6 @@ viennent d'autres auteurs et gardent leur propre licence.
 Les dépendances installées par `npm`, `pip` ou Gradle ne sont pas recopiées dans le
 dépôt ; chacune garde sa licence.
 
-À noter : la synthèse vocale (`kokoro-onnx`) fait installer par `uv`, chez l'utilisateur, `phonemizer` et
-`espeakng-loader`, sous GPL-3.0. Ils ne sont pas fournis par ce dépôt ni joints aux installateurs ;
-ils sont téléchargés depuis PyPI au premier lancement, d'après les fichiers `engine/*requirements.lock.txt`.
-
 ---
 
 # Third-party code
@@ -25,6 +21,4 @@ ils sont téléchargés depuis PyPI au premier lancement, d'après les fichiers 
 The repository license covers Kaona Flow's own code. The items above come from other authors and keep
 their own licenses: an iOS keyboard microphone capture adapted from Hex (MIT), the Inter font (SIL OFL 1.1)
 the Gradle Wrapper (Apache 2.0), `uv` bundled with the installers (MIT or Apache 2.0) and the GTCRN
-noise-reduction model downloaded on first use (MIT; ONNX conversion by sherpa-onnx, Apache 2.0). Dependencies installed by package managers are not copied here. The speech synthesis (`kokoro-onnx`) has `uv` install `phonemizer` and `espeakng-loader`
-(GPL-3.0) on the user's machine, downloaded from PyPI on first launch: they are neither in this repository nor
-in the installers.
+noise-reduction model downloaded on first use (MIT; ONNX conversion by sherpa-onnx, Apache 2.0). Dependencies installed by package managers are not copied here.

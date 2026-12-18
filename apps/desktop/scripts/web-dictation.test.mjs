@@ -317,7 +317,7 @@ test("routes: the dictation routes of apiFetch are answered here, the others go 
   assert.equal(await handleWebDictationRoute(d, "/api/history/other-id", "DELETE"), undefined);
   assert.equal(await handleWebDictationRoute(d, "/api/history/other-id", "PUT", "{}"), undefined);
   assert.equal(await handleWebDictationRoute(d, "/api/settings", "GET"), undefined);
-  assert.equal(await handleWebDictationRoute(d, "/api/voice-companion/record/start", "POST"), undefined);
+  assert.equal(await handleWebDictationRoute(d, "/api/notes", "POST"), undefined);
 });
 
 async function dictate(d, words) {

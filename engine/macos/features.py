@@ -6,52 +6,7 @@ import re
 import subprocess
 from typing import Any, Dict
 
-# Hardware named in the desktop texts (voice clone studio, Salon Vocal), shown as this Mac's.
-def _chip() -> str:
-    try:
-        out = subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True, text=True, timeout=3).stdout
-        return out.strip() or "puce Apple"
-    except Exception:
-        return "puce Apple"
-
-
-CHIP = _chip()
-REPLACEMENTS = [
-    (re.compile(r"NVIDIA GeForce [^\")]+"), CHIP),
-    (re.compile(r"CUDAExecutionProvider \([^\)]+\)"), f"Processeur ({CHIP})"),
-    (re.compile(r"ONNX Runtime \([^\)]+\)"), f"Processeur ({CHIP})"),
-    (re.compile(r"CPUExecutionProvider"), f"Processeur ({CHIP})"),
-    (re.compile(r"CoreMLExecutionProvider"), f"Neural Engine ({CHIP})"),
-    (re.compile(r"Kokoro-82M FP16 CUDA"), "Kokoro-82M"),
-    (re.compile(r"GPU CUDA"), "puce Apple"),
-    (re.compile(r"\bCUDA\b"), "Apple Silicon"),
-]
-# Only these routes carry hardware texts; dictations and notes are never rewritten.
-TEXT_ROUTES = ("/api/voice-clone", "/api/voice-companion")
-
-
-def mac_text(s: str) -> str:
-    for rx, repl in REPLACEMENTS:
-        s = rx.sub(repl, s)
-    return s
-
-
 def install(main_mod: Any) -> None:
-    app = main_mod.app
-    from starlette.responses import Response
-
-    @app.middleware("http")
-    async def _mac_hardware_texts(request, call_next):
-        response = await call_next(request)
-        if not request.url.path.startswith(TEXT_ROUTES):
-            return response
-        if "application/json" not in (response.headers.get("content-type") or ""):
-            return response
-        body = b"".join([chunk async for chunk in response.body_iterator])
-        text = mac_text(body.decode("utf-8", errors="replace"))
-        headers = {k: v for k, v in response.headers.items() if k.lower() != "content-length"}
-        return Response(content=text, status_code=response.status_code, headers=headers, media_type="application/json")
-
     # System audio for Conference Mode on macOS:
     # 1. Native ScreenCaptureKit (`KaonaAudioTap` binary on macOS 13+, zero third-party driver needed!).
     # 2. Automatic fallback to any virtual loopback input device (`BlackHole`, `Loopback`, `Soundflower`, `VB-Cable`).
